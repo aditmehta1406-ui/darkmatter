@@ -1,0 +1,6 @@
+grant_id,vendor_id,asset_workspace,granted_on,revoked_on
+GRANT-001,VND-001,SharePoint-Vendor-Bridge,2026-01-15,
+GRANT-002,VND-002,SharePoint-Vendor-Bridge,2025-06-15,
+GRANT-003,VND-003,SharePoint-Vendor-Bridge,2025-02-01,
+GRANT-004,VND-004,AWS-S3-Staging,2025-03-15,
+GRANT-005,VND-005,Legal-DMS,2026-02-10,

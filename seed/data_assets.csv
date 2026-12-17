@@ -1,0 +1,26 @@
+asset_id,name,classification,owner_id,custodian_id,conflicting_owner_ids,sha256_hash,location
+ASSET-001,FY26_Q4_Statutory_Ledger.xlsx,Restricted,EMP-001,EMP-002,[],6688ef57d18d5c367bcbf8eb2f1adf82c878d306f32f336d8492f89eb54c8a17,SharePoint-Finance
+ASSET-002,Board_Audit_Workpapers_2026.pdf,Restricted,EMP-001,EMP-002,[],21a21080eb34cb411af1c3b005473f2535a3252a960e0f97587680b54578f094,SharePoint-Finance
+ASSET-003,Customer_PII_Billing_Export.csv,Restricted,EMP-003,EMP-001,[],9599ac8cda0a0efe675f77971d8a19b781834961aed589227de0355202c7027a,AWS-S3-Finance-Vault
+ASSET-004,Vendor_Tax_Compliance_Pack.zip,Confidential,EMP-002,EMP-021,[],4961742d679c4124c608bcfd270051b57e7afc277086f223f893fb58dd8b453c,SharePoint-Vendor-Bridge
+ASSET-005,Treasury_Cashflow_Forecast.xlsx,Confidential,EMP-004,EMP-001,[],561b23a71eb871f12e7c22afd125d7140104a9ec5835e5643844fd62457f3826,SharePoint-Finance
+ASSET-006,Core_Auth_KeyRotation_Runbook.md,Restricted,EMP-006,EMP-010,[],6d7a00fa58620a55139bdd44626c1178f34c7b0ac5d43b82eb1f4f4ced2fbf5f,Git-Internal-Sec
+ASSET-007,Production_Telemetry_Schema.json,Internal,EMP-008,EMP-006,[],acd2456ee95c1010ca5df15ff0ca8a7ca8efe46c75478b8d917348ef157cd0d4,Git-Internal-Platform
+ASSET-008,Cloud_Architecture_Blueprint.pdf,Confidential,EMP-007,EMP-020,[],7e97e7415c20df5b3258025e7fe6e0a3c374649bccd436917531b2ae9fd0ae1d,SharePoint-Vendor-Bridge
+ASSET-009,API_Gateway_Config_Prod.yaml,Confidential,EMP-008,EMP-020,[],5ccd36ccdc955e4220a03290fb745a858e8820e0eda02210a86065335699133b,Git-Internal-Platform
+ASSET-010,Product_Release_Notes_v4.md,Public,EMP-009,EMP-009,[],0011f925cbcdf265a46a6d96c2db586693e0db4b269419f746270c82d78d946e,Public-Docs-Portal
+ASSET-011,Global_Payroll_Register_Nov26.csv,Restricted,EMP-012,EMP-013,[],079085933cba36e7d169c9b7d5fed939b462f425e84e3a1fe2d8a048f37c8eb7,HRIS-Vault
+ASSET-012,Employee_Benefits_Schedule_2026.pdf,Confidential,EMP-013,EMP-012,[],0cc8e60b5a09d5c0607624b68c12c71417c895bea767af93297932c8f1abb31c,SharePoint-Vendor-Bridge
+ASSET-013,Compensation_Bands_Executive.xlsx,Restricted,EMP-012,EMP-012,[],059f6a0fe07c36eda204d1c08abe51c2330ff219c098c0178c7a2a70532e0b34,HRIS-Vault
+ASSET-014,Public_Careers_Brochure_2026.pdf,Public,EMP-014,EMP-014,[],5f4d97be5c4c82d1734ae4044f2636fc695cb378326cf8120656173f212d0c10,Public-Docs-Portal
+ASSET-015,Master_Vendor_DPA_Templates.docx,Confidential,EMP-016,EMP-017,[],f5fee2b32c99ec55c456d60b9f6616cc39e9b11b92c512281c43f47d7758d38b,Legal-DMS
+ASSET-016,Merger_Due_Diligence_Dossier.pdf,Restricted,EMP-016,EMP-018,[],6fe16b77d491277ad801349eb17264ab27db1dabd43b68d0f4826af4f65f91fb,Legal-DMS-Restricted
+ASSET-017,Privacy_Notice_External_2026.html,Public,EMP-019,EMP-016,[],e3e006b63b08065c3a4ed2820c999ff9f352b79407affe8a9fa42cc5a1d307c2,Public-Docs-Portal
+ASSET-018,M_and_A_Term_Sheet_Draft.pdf,Restricted,EMP-016,EMP-017,[],c15f5ccc480895bc7d7a77b871f2bc8b0eb03d2bb9cc665da1b00c39da9040ae,Legal-DMS-Restricted
+ASSET-019,Enterprise_Customer_Contract_List.csv,Confidential,EMP-025,EMP-020,[],5d0a9d11ff8dce0bf403845f603032fbeb42a31ccbb06c888e81d519e262323e,CRM-Vault
+ASSET-020,IAM_Privileged_Accounts_Snapshot.json,Restricted,EMP-010,EMP-020,[],d80382493d255b0920307ca104e84a9b2b01bdd130874887304781c4215b6c62,SecOps-Vault
+ASSET-021,Enterprise_Pitch_Deck_2026.pptx,Public,EMP-025,EMP-026,[],01d8ea1e4071d15beda5b2d8f08888351abdbca0a57d0265e2f8bbf75b2ca3cd,Public-Docs-Portal
+ASSET-022,Partner_Onboarding_Checklist.docx,Internal,EMP-029,EMP-025,[],be5fc1f1c7077b9dff58369d576d90f5a3d8625c1869fb534dde7ef7882e51ad,SharePoint-Sales
+ASSET-023,Legacy_DB_Dump_Archive_2024.sql,Confidential,,EMP-021,[],42b171083c80331c605b1172d31bd5b3efa862dd6140d2167265a78737e0ff10,AWS-S3-Staging
+ASSET-024,Unclassified_Partner_Export_99.csv,Restricted,,,[],847f81fdc676a69f7ed2e40a92dcd5338e9878fb91514b2b6429ac587731c67c,SharePoint-Temp
+ASSET-025,CrossDept_Revenue_Model_2026.xlsx,Confidential,EMP-005,EMP-020,"[""EMP-005"", ""EMP-026""]",742d20b47ea920d5604c42970b442dc89d8b89d68bfc53cc1dc1a818532fc059,SharePoint-Finance

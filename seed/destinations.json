@@ -1,0 +1,121 @@
+[
+  {
+    "dest_id": "DEST-INT-ERP",
+    "name": "SAP Internal Ledger",
+    "type": "internal",
+    "category": "internal_system",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-INT-SHAREPOINT",
+    "name": "Corporate SharePoint",
+    "type": "internal",
+    "category": "internal_system",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-INT-GIT",
+    "name": "Enterprise GitLab",
+    "type": "internal",
+    "category": "internal_system",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-INT-HRIS",
+    "name": "Workday HRIS Vault",
+    "type": "internal",
+    "category": "internal_system",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-CLD-S3PROD",
+    "name": "AWS S3 Prod Encrypted",
+    "type": "cloud",
+    "category": "approved_cloud",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-CLD-BOX",
+    "name": "Enterprise Box Vault",
+    "type": "cloud",
+    "category": "approved_cloud",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-VND-001",
+    "name": "Aegis Audit Workspace",
+    "type": "vendor",
+    "category": "approved_vendor_workspace",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-VND-002",
+    "name": "Boreal Cloud Workspace",
+    "type": "vendor",
+    "category": "approved_vendor_workspace",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-VND-003",
+    "name": "Cygnus Payroll Portal",
+    "type": "vendor",
+    "category": "approved_vendor_workspace",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-VND-004",
+    "name": "Delta Logistics Portal",
+    "type": "vendor",
+    "category": "approved_vendor_workspace",
+    "approved": false
+  },
+  {
+    "dest_id": "DEST-VND-005",
+    "name": "Helios Review Workspace",
+    "type": "vendor",
+    "category": "approved_vendor_workspace",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-AI-ENTGPT",
+    "name": "Enterprise NovaAI (Approved)",
+    "type": "AI",
+    "category": "approved_enterprise_ai",
+    "approved": true
+  },
+  {
+    "dest_id": "DEST-AI-SHADOW1",
+    "name": "PromptGenie Cloud AI",
+    "type": "AI",
+    "category": "unapproved_external_ai",
+    "approved": false
+  },
+  {
+    "dest_id": "DEST-AI-SHADOW2",
+    "name": "SynthMind Assistant",
+    "type": "AI",
+    "category": "unapproved_external_ai",
+    "approved": false
+  },
+  {
+    "dest_id": "DEST-AI-SHADOW3",
+    "name": "QuickSummaryBot.io",
+    "type": "AI",
+    "category": "unapproved_external_ai",
+    "approved": false
+  },
+  {
+    "dest_id": "DEST-PER-GMAIL",
+    "name": "Personal Webmail (External)",
+    "type": "personal",
+    "category": "personal_email",
+    "approved": false
+  },
+  {
+    "dest_id": "DEST-PER-DROPBOX",
+    "name": "Personal Cloud Drive",
+    "type": "personal",
+    "category": "personal_cloud",
+    "approved": false
+  }
+]

@@ -1,0 +1,62 @@
+[
+  {
+    "vendor_id": "VND-001",
+    "name": "Aegis Audit Partners LLP",
+    "contract_start": "2026-01-01",
+    "contract_end": "2027-06-30",
+    "dsa_flag": true,
+    "approved_destinations": [
+      "DEST-VND-001"
+    ],
+    "extension_record": null
+  },
+  {
+    "vendor_id": "VND-002",
+    "name": "Boreal Cloud Architecture Ltd",
+    "contract_start": "2025-06-01",
+    "contract_end": "2026-09-30",
+    "dsa_flag": true,
+    "approved_destinations": [
+      "DEST-VND-002"
+    ],
+    "extension_record": {
+      "extended_until": "2027-03-31",
+      "approval_id": "APP-EXT-002",
+      "approved_by": "EMP-016",
+      "reason": "Cloud migration Phase 2 addendum executed"
+    }
+  },
+  {
+    "vendor_id": "VND-003",
+    "name": "Cygnus Payroll Processors",
+    "contract_start": "2025-01-01",
+    "contract_end": "2026-08-31",
+    "dsa_flag": true,
+    "approved_destinations": [
+      "DEST-VND-003"
+    ],
+    "extension_record": null
+  },
+  {
+    "vendor_id": "VND-004",
+    "name": "Delta Logistics Systems",
+    "contract_start": "2025-03-01",
+    "contract_end": "2026-07-15",
+    "dsa_flag": false,
+    "approved_destinations": [
+      "DEST-VND-004"
+    ],
+    "extension_record": null
+  },
+  {
+    "vendor_id": "VND-005",
+    "name": "Helios eDiscovery Services",
+    "contract_start": "2026-02-01",
+    "contract_end": "2027-02-01",
+    "dsa_flag": false,
+    "approved_destinations": [
+      "DEST-VND-005"
+    ],
+    "extension_record": null
+  }
+]

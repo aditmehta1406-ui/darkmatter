@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: darkmatter-postgres
+    environment:
+      POSTGRES_USER: ${DARKMATTER_PG_USER:-darkmatter}
+      POSTGRES_PASSWORD: ${DARKMATTER_PG_PASSWORD:?Set DARKMATTER_PG_PASSWORD in .env}
+      POSTGRES_DB: ${DARKMATTER_PG_DB:-darkmatter}
+    ports:
+      - "5432:5432"
+    volumes:
+      - darkmatter_pgdata:/var/lib/postgresql/data
+
+volumes:
+  darkmatter_pgdata:

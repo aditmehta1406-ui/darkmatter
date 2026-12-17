@@ -1,0 +1,154 @@
+[
+  {
+    "policy_id": "P-001",
+    "name": "Shadow AI Restricted/Confidential Upload Prohibition",
+    "description": "Restricted or Confidential data uploaded or prompted to an unapproved AI service is a likely violation.",
+    "version": 1,
+    "severity": "critical",
+    "outcome": "likely_violation",
+    "enabled": true,
+    "condition_json": {
+      "rule_type": "shadow_ai_upload",
+      "classifications": [
+        "Restricted",
+        "Confidential"
+      ],
+      "destination_type": "AI",
+      "destination_approved": false,
+      "actions": [
+        "upload",
+        "share",
+        "transfer",
+        "sync"
+      ]
+    }
+  },
+  {
+    "policy_id": "P-002",
+    "name": "Third-Party Vendor Sharing Contract & DSA Gate",
+    "description": "Sharing with a vendor requires an active contract (or valid extension), signed DSA flag, and approved vendor destination.",
+    "version": 1,
+    "severity": "high",
+    "outcome": "likely_violation",
+    "enabled": true,
+    "condition_json": {
+      "rule_type": "vendor_sharing_requirements",
+      "require_valid_contract": true,
+      "require_dsa": true,
+      "require_approved_destination": true
+    }
+  },
+  {
+    "policy_id": "P-003",
+    "name": "Vendor Lifecycle Gap / Post-Contract Access",
+    "description": "Vendor access or transfer after contract end date without an active extension or revocation proof is a likely violation.",
+    "version": 1,
+    "severity": "high",
+    "outcome": "likely_violation",
+    "enabled": true,
+    "condition_json": {
+      "rule_type": "vendor_after_contract_end",
+      "allow_valid_extension": true
+    }
+  },
+  {
+    "policy_id": "P-004",
+    "name": "Bulk Download Above Role Baseline",
+    "description": "Download or transfer exceeding the actor role baseline MB requires an approval record or approved audit window.",
+    "version": 1,
+    "severity": "medium",
+    "outcome": "needs_review",
+    "enabled": true,
+    "condition_json": {
+      "rule_type": "bulk_download_baseline",
+      "actions": [
+        "download",
+        "copy",
+        "transfer"
+      ],
+      "multiplier": 1.0
+    }
+  },
+  {
+    "policy_id": "P-005",
+    "name": "Unapproved External Sharing of Sensitive Data",
+    "description": "External sharing/transfer of Restricted or Confidential data to non-AI personal/unapproved destinations without a valid approval ID is a likely violation.",
+    "version": 1,
+    "severity": "high",
+    "outcome": "likely_violation",
+    "enabled": true,
+    "condition_json": {
+      "rule_type": "external_unapproved_sharing",
+      "classifications": [
+        "Restricted",
+        "Confidential"
+      ],
+      "exclude_destination_types": [
+        "AI"
+      ],
+      "require_approved_destination": true
+    }
+  },
+  {
+    "policy_id": "P-006",
+    "name": "Role Classification Entitlement Mismatch",
+    "description": "Actor role is not authorized for the asset classification level.",
+    "version": 1,
+    "severity": "medium",
+    "outcome": "needs_review",
+    "enabled": true,
+    "condition_json": {
+      "rule_type": "role_classification_mismatch"
+    }
+  },
+  {
+    "policy_id": "P-007",
+    "name": "Expired Approval Invalidation",
+    "description": "An approval whose valid_to timestamp precedes the activity timestamp is treated as no approval.",
+    "version": 1,
+    "severity": "high",
+    "outcome": "needs_review",
+    "enabled": true,
+    "condition_json": {
+      "rule_type": "expired_approval_check"
+    }
+  },
+  {
+    "policy_id": "P-008",
+    "name": "Unresolved Asset Ownership Policy",
+    "description": "When asset owner is missing or conflicting across catalog sources, label 'Unresolved' and never invent an owner.",
+    "version": 1,
+    "severity": "medium",
+    "outcome": "insufficient_evidence",
+    "enabled": true,
+    "condition_json": {
+      "rule_type": "unresolved_ownership"
+    }
+  },
+  {
+    "policy_id": "P-009",
+    "name": "Public Data Open Distribution",
+    "description": "Public classification data transfers to any destination are permitted unless fields are missing.",
+    "version": 1,
+    "severity": "low",
+    "outcome": "permitted",
+    "enabled": true,
+    "condition_json": {
+      "rule_type": "public_data_permitted",
+      "classification": "Public"
+    }
+  },
+  {
+    "policy_id": "P-010",
+    "name": "Duplicate Asset Hash Multi-Location Correlation",
+    "description": "Same asset SHA-256 hash recorded in more than 2 storage locations requires correlation and review.",
+    "version": 1,
+    "severity": "medium",
+    "outcome": "needs_review",
+    "enabled": true,
+    "condition_json": {
+      "rule_type": "duplicate_hash_locations",
+      "min_locations": 3
+    }
+  }
+]

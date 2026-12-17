@@ -1,0 +1,38 @@
+[
+  {
+    "id": "DEPT-FIN",
+    "name": "Finance & Treasury",
+    "head_employee_id": "EMP-001",
+    "risk_tier": "high"
+  },
+  {
+    "id": "DEPT-ENG",
+    "name": "Platform Engineering",
+    "head_employee_id": "EMP-006",
+    "risk_tier": "high"
+  },
+  {
+    "id": "DEPT-HR",
+    "name": "People & HR",
+    "head_employee_id": "EMP-012",
+    "risk_tier": "high"
+  },
+  {
+    "id": "DEPT-LEGAL",
+    "name": "Legal & Compliance",
+    "head_employee_id": "EMP-016",
+    "risk_tier": "critical"
+  },
+  {
+    "id": "DEPT-OPS",
+    "name": "IT Operations & Security",
+    "head_employee_id": "EMP-020",
+    "risk_tier": "high"
+  },
+  {
+    "id": "DEPT-SALES",
+    "name": "Enterprise Sales",
+    "head_employee_id": "EMP-025",
+    "risk_tier": "medium"
+  }
+]

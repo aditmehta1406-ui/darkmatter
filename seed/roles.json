@@ -1,0 +1,93 @@
+[
+  {
+    "id": "ROLE-FIN-ADMIN",
+    "name": "Finance Administrator",
+    "baseline_download_mb": 150,
+    "allowed_classifications": [
+      "Public",
+      "Internal",
+      "Confidential",
+      "Restricted"
+    ],
+    "description": "Manages ERP ledgers, statutory audit exports, and treasury schedules."
+  },
+  {
+    "id": "ROLE-FIN-ANALYST",
+    "name": "Financial Analyst",
+    "baseline_download_mb": 60,
+    "allowed_classifications": [
+      "Public",
+      "Internal",
+      "Confidential"
+    ],
+    "description": "Prepares internal budgets and management forecasts."
+  },
+  {
+    "id": "ROLE-ENG-SWE",
+    "name": "Software Engineer",
+    "baseline_download_mb": 200,
+    "allowed_classifications": [
+      "Public",
+      "Internal",
+      "Confidential"
+    ],
+    "description": "Builds and deploys application services and telemetry pipelines."
+  },
+  {
+    "id": "ROLE-ENG-SEC",
+    "name": "Security Engineer",
+    "baseline_download_mb": 250,
+    "allowed_classifications": [
+      "Public",
+      "Internal",
+      "Confidential",
+      "Restricted"
+    ],
+    "description": "Handles security telemetry, IAM audits, and incident forensics."
+  },
+  {
+    "id": "ROLE-HR-BP",
+    "name": "HR Business Partner",
+    "baseline_download_mb": 50,
+    "allowed_classifications": [
+      "Public",
+      "Internal",
+      "Confidential",
+      "Restricted"
+    ],
+    "description": "Manages employee records, payroll reviews, and compensation bands."
+  },
+  {
+    "id": "ROLE-LEGAL-COUNSEL",
+    "name": "Legal Counsel",
+    "baseline_download_mb": 100,
+    "allowed_classifications": [
+      "Public",
+      "Internal",
+      "Confidential",
+      "Restricted"
+    ],
+    "description": "Reviews vendor DPAs, regulatory filings, and litigation holds."
+  },
+  {
+    "id": "ROLE-OPS-ADMIN",
+    "name": "IT Operations Admin",
+    "baseline_download_mb": 300,
+    "allowed_classifications": [
+      "Public",
+      "Internal",
+      "Confidential"
+    ],
+    "description": "Administers cloud storage, backups, and enterprise SaaS workspaces."
+  },
+  {
+    "id": "ROLE-SALES-AE",
+    "name": "Account Executive",
+    "baseline_download_mb": 40,
+    "allowed_classifications": [
+      "Public",
+      "Internal"
+    ],
+    "description": "Manages customer proposals and public marketing collateral."
+  }
+]

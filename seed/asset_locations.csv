@@ -1,0 +1,13 @@
+asset_id,location_name,location_type,recorded_at,source_record_id
+ASSET-018,Legal-DMS-Restricted,internal,2026-10-01T09:00:00Z,LOC-001
+ASSET-018,AWS-S3-Staging,cloud,2026-10-15T11:30:00Z,LOC-002
+ASSET-018,Box-External-Share,cloud,2026-11-02T16:10:00Z,LOC-003
+ASSET-018,Laptop-Sync-EMP017,endpoint,2026-11-05T08:45:00Z,LOC-004
+ASSET-019,CRM-Vault,internal,2026-10-04T10:00:00Z,LOC-005
+ASSET-019,SharePoint-Sales,internal,2026-10-20T14:20:00Z,LOC-006
+ASSET-019,GDrive-Partner-Staging,cloud,2026-11-03T12:00:00Z,LOC-007
+ASSET-020,SecOps-Vault,internal,2026-09-15T07:00:00Z,LOC-008
+ASSET-020,AWS-S3-Backup-Mirror,cloud,2026-10-18T19:00:00Z,LOC-009
+ASSET-020,Endpoint-Cache-OPS021,endpoint,2026-11-01T21:15:00Z,LOC-010
+ASSET-001,SharePoint-Finance,internal,2026-10-01T08:00:00Z,LOC-011
+ASSET-004,SharePoint-Vendor-Bridge,internal,2026-10-01T08:00:00Z,LOC-012
