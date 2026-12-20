@@ -39,7 +39,11 @@ def _date_part(ts: str) -> str:
     return ts[:10]
 
 
-def _vendor_active_on(vendor: Vendor, act_date: str) -> tuple[bool, str | None]:
+def _vendor_active_on(
+    vendor: Vendor,
+    act_date: str,
+    approvals_by_id: dict[str, Approval] | None = None,
+) -> tuple[bool, str | None]:
     """Return (is_active, extension_approval_id)."""
     if vendor.contract_start <= act_date <= vendor.contract_end:
         return True, None
@@ -47,8 +51,15 @@ def _vendor_active_on(vendor: Vendor, act_date: str) -> tuple[bool, str | None]:
         try:
             ext = json.loads(vendor.extension_record)
             ext_until = ext.get("extended_until", "")
+            appr_id = ext.get("approval_id")
             if ext_until and act_date <= ext_until:
-                return True, ext.get("approval_id")
+                if appr_id and approvals_by_id and appr_id in approvals_by_id:
+                    appr = approvals_by_id[appr_id]
+                    if (appr.status or "active") != "active":
+                        return False, None
+                    if act_date < _date_part(appr.valid_from) or act_date > _date_part(appr.valid_to):
+                        return False, None
+                return True, appr_id
         except (ValueError, TypeError):
             pass
     return False, None
@@ -61,12 +72,16 @@ def _approval_matches_scope(
     asset: DataAsset | None,
     vendor: Vendor | None,
 ) -> tuple[bool, str | None]:
-    """Verify temporal validity and scope constraints for an approval record."""
+    """Verify status, temporal validity, and scope constraints for an approval record."""
+    appr_status = (getattr(approval, "status", None) or "active").lower()
+    if appr_status == "revoked":
+        return False, f"Approval {approval.approval_id} has been revoked and is treated as invalid"
+
     act_ts = _parse_iso(activity.timestamp)
     vf = _parse_iso(approval.valid_from)
     vt = _parse_iso(approval.valid_to)
 
-    if act_ts > vt:
+    if appr_status == "expired" or act_ts > vt:
         return False, f"Approval {approval.approval_id} expired on {approval.valid_to} (treated as no approval per P-007)"
     if act_ts < vf:
         return False, f"Approval {approval.approval_id} not yet valid at {activity.timestamp} (starts {approval.valid_from})"
@@ -74,8 +89,17 @@ def _approval_matches_scope(
     try:
         scope = json.loads(approval.scope)
     except (ValueError, TypeError):
-        scope = {}
+        return False, f"Approval {approval.approval_id} has malformed scope metadata"
 
+    if not isinstance(scope, dict) or not scope:
+        return False, f"Approval {approval.approval_id} has empty/unspecified scope and requires manual verification"
+
+    if "employee_id" in scope and (activity.actor_id or "") != scope["employee_id"]:
+        return False, f"Approval {approval.approval_id} scoped to employee {scope['employee_id']}, actor was {activity.actor_id}"
+    if "activity_id" in scope and activity.activity_id != scope["activity_id"]:
+        return False, f"Approval {approval.approval_id} scoped to activity {scope['activity_id']}"
+    if "asset_id" in scope and activity.asset_id != scope["asset_id"]:
+        return False, f"Approval {approval.approval_id} scoped to asset {scope['asset_id']}, activity used {activity.asset_id}"
     if "department_id" in scope and actor_emp and actor_emp.department_id != scope["department_id"]:
         return False, f"Approval {approval.approval_id} scoped to department {scope['department_id']}, actor is in {actor_emp.department_id}"
     if "role_id" in scope and actor_emp and actor_emp.role_id != scope["role_id"]:
@@ -90,6 +114,47 @@ def _approval_matches_scope(
         return False, f"Approval {approval.approval_id} scoped to vendor {scope['vendor_id']}"
 
     return True, None
+
+
+def _policy_matches_scope(
+    policy: Policy,
+    actor_emp: Employee | None,
+    asset: DataAsset | None,
+) -> tuple[bool, str]:
+    """Evaluate department_scope and asset_scope.
+
+    Empty list [] means unrestricted (matches all departments or all assets).
+    Non-empty lists require an exact match; both non-empty scopes must match (logical AND).
+    """
+    try:
+        dept_scope = json.loads(getattr(policy, "department_scope", "[]") or "[]")
+        if not isinstance(dept_scope, list):
+            dept_scope = []
+    except (ValueError, TypeError):
+        dept_scope = []
+
+    try:
+        asset_scope = json.loads(getattr(policy, "asset_scope", "[]") or "[]")
+        if not isinstance(asset_scope, list):
+            asset_scope = []
+    except (ValueError, TypeError):
+        asset_scope = []
+
+    if dept_scope:
+        if actor_emp is None or actor_emp.department_id not in dept_scope:
+            actor_dept = actor_emp.department_id if actor_emp else "none/non-employee"
+            return False, f"{policy.policy_id} skipped: department '{actor_dept}' not in department_scope {dept_scope}"
+
+    if asset_scope:
+        if asset is None or (asset.asset_id not in asset_scope and asset.classification not in asset_scope):
+            asset_desc = f"{asset.asset_id}/{asset.classification}" if asset else "missing"
+            return False, f"{policy.policy_id} skipped: asset '{asset_desc}' not in asset_scope {asset_scope}"
+
+    if not dept_scope and not asset_scope:
+        return True, "global scope (all departments, all assets)"
+    dept_label = dept_scope if dept_scope else ["ALL"]
+    asset_label = asset_scope if asset_scope else ["ALL"]
+    return True, f"matched scope (departments={dept_label}, assets={asset_label})"
 
 
 def _resolve_ownership(asset: DataAsset | None, employees_by_id: dict[str, Employee]) -> tuple[str, str, list[str]]:
@@ -189,6 +254,7 @@ def evaluate_activity(
 
     ownership_status, ownership_display, ownership_uncertainties = _resolve_ownership(asset, employees_by_id)
     uncertainties: list[str] = list(ownership_uncertainties)
+    scope_notes: list[str] = []
     evidence_ids: list[str] = [activity.activity_id]
     if asset:
         evidence_ids.append(asset.asset_id)
@@ -214,6 +280,12 @@ def evaluate_activity(
             uncertainties.append(f"Referenced approval_ref '{activity.approval_ref}' does not exist in approvals register")
         else:
             evidence_ids.append(approval.approval_id)
+            try:
+                appr_refs = json.loads(getattr(approval, "evidence_refs", "[]") or "[]")
+                if isinstance(appr_refs, list):
+                    evidence_ids.extend(str(r) for r in appr_refs if r)
+            except (ValueError, TypeError):
+                pass
             p7_enabled = "P-007" in policies_by_id
             ok, msg = _approval_matches_scope(approval, activity, actor_emp, asset, vendor)
             if ok:
@@ -230,6 +302,12 @@ def evaluate_activity(
         uncertainties.append("Byte volume missing or non-numeric in source telemetry")
     if not activity.business_purpose:
         uncertainties.append("No business_purpose provided by actor")
+
+    def check_scope(pol: Policy) -> tuple[bool, str]:
+        matched, desc = _policy_matches_scope(pol, actor_emp, asset)
+        if not matched:
+            scope_notes.append(desc)
+        return matched, desc
 
     # Helper to package the final decision + 6-question investigation framework
     def finalize(
@@ -279,6 +357,7 @@ def evaluate_activity(
                 "destination": dest_label,
                 "policy_id": policy_id or "Precedence-Rule",
                 "policy_version": policy_version,
+                "scope_evaluation": scope_notes,
                 "approval_record": valid_approval.approval_id if valid_approval else (f"{approval.approval_id} (INVALID/EXPIRED)" if approval else "None found"),
                 "evidence_ids": list(dict.fromkeys(evidence_ids)),
                 "duplicate_locations": distinct_loc_names if len(distinct_loc_names) > 1 else [],
@@ -334,12 +413,16 @@ def evaluate_activity(
         )
 
     if "P-008" in policies_by_id and ownership_status != "resolved":
-        return finalize(
-            "insufficient_evidence",
-            policies_by_id["P-008"],
-            f"Asset ownership is {ownership_display}",
-            "Assign or reconcile authoritative data owner in Data Catalog (do not infer owner); notify custodian.",
-        )
+        p8 = policies_by_id["P-008"]
+        ok_scope, scope_desc = check_scope(p8)
+        if ok_scope:
+            scope_notes.append(f"P-008 {scope_desc}")
+            return finalize(
+                "insufficient_evidence",
+                p8,
+                f"Asset ownership is {ownership_display} [{scope_desc}]",
+                "Assign or reconcile authoritative data owner in Data Catalog (do not infer owner); notify custodian.",
+            )
 
     # =========================================================================
     # PRECEDENCE 2: Valid, in-scope, unexpired approval OR P-009 Public data -> permitted
@@ -356,50 +439,60 @@ def evaluate_activity(
 
     if "P-009" in policies_by_id and asset.classification == "Public":
         p9 = policies_by_id["P-009"]
-        return finalize(
-            p9.outcome,
-            p9,
-            "Asset classification is Public; external or internal distribution permitted under P-009",
-            "No action required; retain telemetry record.",
-        )
+        ok_scope, scope_desc = check_scope(p9)
+        if ok_scope:
+            scope_notes.append(f"P-009 {scope_desc}")
+            return finalize(
+                p9.outcome,
+                p9,
+                f"Asset classification is Public; external or internal distribution permitted under P-009 [{scope_desc}]",
+                "No action required; retain telemetry record.",
+            )
 
     # =========================================================================
     # PRECEDENCE 3: Enabled violating rule matches and no valid exception -> likely_violation
     # =========================================================================
     act_date = _date_part(activity.timestamp)
 
-    # P-001: Restricted/Confidential uploaded/shared to unapproved AI service
+    # P-001: Restricted/Confidential uploaded, prompted, or shared to unapproved AI service
     if "P-001" in policies_by_id:
         p1 = policies_by_id["P-001"]
         cond = json.loads(p1.condition_json)
         if _match_generic_condition(cond, activity, asset, dest):
-            return finalize(
-                p1.outcome,
-                p1,
-                f"{asset.classification} asset transferred via '{activity.action}' to unapproved external AI service '{dest.name}'",
-                "Open high-priority DLP case, restrict external AI access, notify data owner, and verify prompt/payload purge.",
-            )
+            ok_scope, scope_desc = check_scope(p1)
+            if ok_scope:
+                scope_notes.append(f"P-001 {scope_desc}")
+                verb = "prompted/submitted" if activity.action == "prompt" else f"transferred via '{activity.action}'"
+                return finalize(
+                    p1.outcome,
+                    p1,
+                    f"{asset.classification} asset {verb} to unapproved external AI service '{dest.name}' [{scope_desc}]",
+                    "Open high-priority DLP case, restrict external AI access, notify data owner, and verify prompt/payload purge.",
+                )
 
     # P-003: Vendor access after contract end without extension or revocation proof
     if "P-003" in policies_by_id and vendor is not None:
         p3 = policies_by_id["P-003"]
-        active, _ = _vendor_active_on(vendor, act_date)
+        active, _ = _vendor_active_on(vendor, act_date, approvals_by_id)
         if not active:
-            grants = vendor_grants_by_vendor.get(vendor.vendor_id, [])
-            unrevoked = [g.grant_id for g in grants if not g.revoked_on]
-            evidence_ids.extend(unrevoked)
-            return finalize(
-                p3.outcome,
-                p3,
-                f"Vendor {vendor.name} ({vendor.vendor_id}) contract ended {vendor.contract_end}; activity occurred on {act_date} with no active extension and unrevoked grants {unrevoked}",
-                "Revoke stale vendor access immediately, open third-party lifecycle incident case, and confirm contract termination or extension.",
-                [f"Stale unrevoked vendor grants: {', '.join(unrevoked)}"] if unrevoked else [],
-            )
+            ok_scope, scope_desc = check_scope(p3)
+            if ok_scope:
+                scope_notes.append(f"P-003 {scope_desc}")
+                grants = vendor_grants_by_vendor.get(vendor.vendor_id, [])
+                unrevoked = [g.grant_id for g in grants if not g.revoked_on]
+                evidence_ids.extend(unrevoked)
+                return finalize(
+                    p3.outcome,
+                    p3,
+                    f"Vendor {vendor.name} ({vendor.vendor_id}) contract ended {vendor.contract_end}; activity occurred on {act_date} with no active extension and unrevoked grants {unrevoked} [{scope_desc}]",
+                    "Revoke stale vendor access immediately, open third-party lifecycle incident case, and confirm contract termination or extension.",
+                    [f"Stale unrevoked vendor grants: {', '.join(unrevoked)}"] if unrevoked else [],
+                )
 
     # P-002: Vendor sharing requires valid contract + DSA + approved destination
     if "P-002" in policies_by_id and vendor is not None:
         p2 = policies_by_id["P-002"]
-        active, _ = _vendor_active_on(vendor, act_date)
+        active, _ = _vendor_active_on(vendor, act_date, approvals_by_id)
         approved_dests = json.loads(vendor.approved_destinations or "[]")
         missing_reqs = []
         if not active:
@@ -409,12 +502,15 @@ def evaluate_activity(
         if not dest.approved or dest.dest_id not in approved_dests:
             missing_reqs.append(f"unapproved vendor destination ({dest.dest_id})")
         if missing_reqs:
-            return finalize(
-                p2.outcome,
-                p2,
-                f"Vendor sharing control failed for {vendor.name}: {', '.join(missing_reqs)}",
-                "Suspend sharing to vendor workspace, obtain signed DSA / contract verification, and notify Legal & data owner.",
-            )
+            ok_scope, scope_desc = check_scope(p2)
+            if ok_scope:
+                scope_notes.append(f"P-002 {scope_desc}")
+                return finalize(
+                    p2.outcome,
+                    p2,
+                    f"Vendor sharing control failed for {vendor.name}: {', '.join(missing_reqs)} [{scope_desc}]",
+                    "Suspend sharing to vendor workspace, obtain signed DSA / contract verification, and notify Legal & data owner.",
+                )
 
     # P-005: External unapproved sharing of Restricted/Confidential data (non-AI) without approval
     if "P-005" in policies_by_id:
@@ -427,18 +523,21 @@ def evaluate_activity(
             and dest.type != "internal"
             and not dest.approved
         ):
-            extra = (
-                [f"Provided approval {approval.approval_id} expired on {approval.valid_to} (invalidated by P-007)"]
-                if approval_expired and approval
-                else []
-            )
-            return finalize(
-                p5.outcome,
-                p5,
-                f"{asset.classification} asset shared/transferred to unapproved {dest.type} destination '{dest.name}' without valid approval",
-                "Restrict external sharing link, revoke access if applicable, notify data owner, and escalate case.",
-                extra,
-            )
+            ok_scope, scope_desc = check_scope(p5)
+            if ok_scope:
+                scope_notes.append(f"P-005 {scope_desc}")
+                extra = (
+                    [f"Provided approval {approval.approval_id} expired on {approval.valid_to} (invalidated by P-007)"]
+                    if approval_expired and approval
+                    else []
+                )
+                return finalize(
+                    p5.outcome,
+                    p5,
+                    f"{asset.classification} asset shared/transferred to unapproved {dest.type} destination '{dest.name}' without valid approval [{scope_desc}]",
+                    "Restrict external sharing link, revoke access if applicable, notify data owner, and escalate case.",
+                    extra,
+                )
 
     # Evaluate any additional custom enabled likely_violation policies created by users
     for pid, pol in policies_by_id.items():
@@ -447,12 +546,15 @@ def evaluate_activity(
         if pol.outcome == "likely_violation":
             cond = json.loads(pol.condition_json or "{}")
             if _match_generic_condition(cond, activity, asset, dest):
-                return finalize(
-                    pol.outcome,
-                    pol,
-                    f"Custom policy {pol.policy_id} matched",
-                    "Review violation under custom policy and open governance case.",
-                )
+                ok_scope, scope_desc = check_scope(pol)
+                if ok_scope:
+                    scope_notes.append(f"{pol.policy_id} {scope_desc}")
+                    return finalize(
+                        pol.outcome,
+                        pol,
+                        f"Custom policy {pol.policy_id} matched [{scope_desc}]",
+                        "Review violation under custom policy and open governance case.",
+                    )
 
     # =========================================================================
     # PRECEDENCE 4: Unusual or reviewable context -> needs_review
@@ -463,13 +565,16 @@ def evaluate_activity(
         cond = json.loads(p10.condition_json)
         min_locs = int(cond.get("min_locations", 3))
         if len(distinct_loc_names) >= min_locs:
-            return finalize(
-                p10.outcome,
-                p10,
-                f"Asset SHA-256 hash ({asset.sha256_hash[:12]}...) detected across {len(distinct_loc_names)} locations: {', '.join(distinct_loc_names)}",
-                "Correlate duplicate storage locations with data owner and consolidate/purge redundant copies.",
-                [f"Duplicate copies exist across {len(distinct_loc_names)} repositories; confirm authoritative source."],
-            )
+            ok_scope, scope_desc = check_scope(p10)
+            if ok_scope:
+                scope_notes.append(f"P-010 {scope_desc}")
+                return finalize(
+                    p10.outcome,
+                    p10,
+                    f"Asset SHA-256 hash ({asset.sha256_hash[:12]}...) detected across {len(distinct_loc_names)} locations: {', '.join(distinct_loc_names)} [{scope_desc}]",
+                    "Correlate duplicate storage locations with data owner and consolidate/purge redundant copies.",
+                    [f"Duplicate copies exist across {len(distinct_loc_names)} repositories; confirm authoritative source."],
+                )
 
     # P-004: Bulk download above role baseline without approval/audit window
     if "P-004" in policies_by_id and role is not None:
@@ -477,27 +582,33 @@ def evaluate_activity(
         cond = json.loads(p4.condition_json)
         baseline_bytes = role.baseline_download_mb * 1_000_000 * float(cond.get("multiplier", 1.0))
         if activity.action in cond.get("actions", ["download", "copy", "transfer"]) and (activity.bytes or 0) > baseline_bytes:
-            size_mb = round((activity.bytes or 0) / 1_000_000, 1)
-            return finalize(
-                p4.outcome,
-                p4,
-                f"Volume {size_mb} MB exceeds {role.name} baseline ({role.baseline_download_mb} MB) without pre-approved audit window",
-                "Verify business justification with actor and manager; confirm if retroactive audit approval applies.",
-                [f"Transfer volume ({size_mb} MB) is above role baseline ({role.baseline_download_mb} MB) with partial context only."],
-            )
+            ok_scope, scope_desc = check_scope(p4)
+            if ok_scope:
+                scope_notes.append(f"P-004 {scope_desc}")
+                size_mb = round((activity.bytes or 0) / 1_000_000, 1)
+                return finalize(
+                    p4.outcome,
+                    p4,
+                    f"Volume {size_mb} MB exceeds {role.name} baseline ({role.baseline_download_mb} MB) without pre-approved audit window [{scope_desc}]",
+                    "Verify business justification with actor and manager; confirm if retroactive audit approval applies.",
+                    [f"Transfer volume ({size_mb} MB) is above role baseline ({role.baseline_download_mb} MB) with partial context only."],
+                )
 
     # P-006: Role/department inconsistent with data classification
     if "P-006" in policies_by_id and role is not None:
         p6 = policies_by_id["P-006"]
         allowed_cls = json.loads(role.allowed_classifications or "[]")
         if asset.classification not in allowed_cls:
-            return finalize(
-                p6.outcome,
-                p6,
-                f"Role '{role.name}' entitlement {allowed_cls} does not include '{asset.classification}'",
-                "Review role-based access entitlement and confirm whether temporary exception is required.",
-                [f"Actor role '{role.name}' typically restricted from {asset.classification} assets."],
-            )
+            ok_scope, scope_desc = check_scope(p6)
+            if ok_scope:
+                scope_notes.append(f"P-006 {scope_desc}")
+                return finalize(
+                    p6.outcome,
+                    p6,
+                    f"Role '{role.name}' entitlement {allowed_cls} does not include '{asset.classification}' [{scope_desc}]",
+                    "Review role-based access entitlement and confirm whether temporary exception is required.",
+                    [f"Actor role '{role.name}' typically restricted from {asset.classification} assets."],
+                )
 
     # Contextual fallback: unapproved AI or personal destination when specific prohibition rule was disabled
     if not dest.approved:
@@ -506,16 +617,19 @@ def evaluate_activity(
             None,
             f"Transfer to unapproved {dest.type} destination '{dest.name}' with no active prohibition rule matching",
             "Review destination approval status and confirm whether policy coverage or exception is needed.",
-            [f"Destination '{dest.name}' is unapproved; evaluated contextually because prohibition rule did not trigger."],
+            [f"Destination '{dest.name}' is unapproved; evaluated contextually because prohibition rule did not trigger."] + scope_notes,
         )
 
     if approval_expired and approval:
-        return finalize(
-            "needs_review",
-            policies_by_id.get("P-007"),
-            f"Approval {approval.approval_id} expired on {approval.valid_to}; reviewed under P-007",
-            "Request approval renewal from approver.",
-        )
+        p7 = policies_by_id.get("P-007")
+        p7_scope_ok, p7_scope_desc = check_scope(p7) if p7 else (True, "global scope")
+        if p7_scope_ok:
+            return finalize(
+                "needs_review",
+                p7,
+                f"Approval {approval.approval_id} expired on {approval.valid_to}; reviewed under P-007 [{p7_scope_desc}]",
+                "Request approval renewal from approver.",
+            )
 
     # Custom needs_review policies
     for pid, pol in policies_by_id.items():
@@ -524,7 +638,10 @@ def evaluate_activity(
         if pol.outcome == "needs_review":
             cond = json.loads(pol.condition_json or "{}")
             if _match_generic_condition(cond, activity, asset, dest):
-                return finalize(pol.outcome, pol, f"Custom policy {pol.policy_id} matched", "Review activity under custom policy.")
+                ok_scope, scope_desc = check_scope(pol)
+                if ok_scope:
+                    scope_notes.append(f"{pol.policy_id} {scope_desc}")
+                    return finalize(pol.outcome, pol, f"Custom policy {pol.policy_id} matched [{scope_desc}]", "Review activity under custom policy.")
 
     # =========================================================================
     # PRECEDENCE 5: Otherwise -> permitted

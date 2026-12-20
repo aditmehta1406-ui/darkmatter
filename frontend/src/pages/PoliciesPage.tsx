@@ -11,6 +11,9 @@ interface PolicyItem {
   severity: string;
   outcome: string;
   enabled: boolean;
+  department_scope: string[];
+  asset_scope: string[];
+  endpoint_enforceable: boolean;
   updated_at: string;
   updated_by: string;
   versions: Array<{
@@ -19,14 +22,30 @@ interface PolicyItem {
     severity: string;
     outcome: string;
     enabled: boolean;
+    department_scope?: string[];
+    asset_scope?: string[];
+    endpoint_enforceable?: boolean;
     changed_by: string;
     changed_at: string;
     change_note: string;
   }>;
 }
 
+interface DeptOption {
+  id: string;
+  name: string;
+}
+
+interface AssetOption {
+  asset_id: string;
+  name: string;
+  classification: string;
+}
+
 export function PoliciesPage({ userRole }: { userRole: string }) {
   const [policies, setPolicies] = useState<PolicyItem[]>([]);
+  const [departments, setDepartments] = useState<DeptOption[]>([]);
+  const [assets, setAssets] = useState<AssetOption[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expandedHistory, setExpandedHistory] = useState<string | null>(null);
@@ -38,6 +57,9 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
   const [formSeverity, setFormSeverity] = useState('high');
   const [formOutcome, setFormOutcome] = useState('likely_violation');
   const [formCond, setFormCond] = useState('{}');
+  const [formDeptScope, setFormDeptScope] = useState<string[]>([]);
+  const [formAssetScope, setFormAssetScope] = useState<string[]>([]);
+  const [formEndpointEnforceable, setFormEndpointEnforceable] = useState(false);
   const [formNote, setFormNote] = useState('');
 
   const canEdit = userRole === 'admin' || userRole === 'reviewer';
@@ -50,6 +72,12 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
 
   useEffect(() => {
     load();
+    apiFetch<{ departments: DeptOption[] }>('/access-map')
+      .then((res) => setDepartments(res.departments || []))
+      .catch(() => {});
+    apiFetch<{ assets: AssetOption[] }>('/ownership')
+      .then((res) => setAssets(res.assets || []))
+      .catch(() => {});
   }, []);
 
   async function togglePolicy(pol: PolicyItem) {
@@ -67,6 +95,9 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
             severity: pol.severity,
             outcome: pol.outcome,
             enabled: !pol.enabled,
+            department_scope: pol.department_scope || [],
+            asset_scope: pol.asset_scope || [],
+            endpoint_enforceable: Boolean(pol.endpoint_enforceable),
             change_note: `${!pol.enabled ? 'Enabled' : 'Disabled'} via Policy Library`,
           }),
         }
@@ -102,7 +133,14 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
     setFormSeverity(pol.severity);
     setFormOutcome(pol.outcome);
     setFormCond(JSON.stringify(pol.condition_json, null, 2));
+    setFormDeptScope(pol.department_scope || []);
+    setFormAssetScope(pol.asset_scope || []);
+    setFormEndpointEnforceable(Boolean(pol.endpoint_enforceable));
     setFormNote('');
+  }
+
+  function toggleScopeValue(list: string[], setList: (next: string[]) => void, val: string) {
+    setList(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
   }
 
   async function saveEdit() {
@@ -119,6 +157,9 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
             severity: formSeverity,
             outcome: formOutcome,
             enabled: editing.enabled,
+            department_scope: formDeptScope,
+            asset_scope: formAssetScope,
+            endpoint_enforceable: formEndpointEnforceable,
             change_note: formNote || 'Edited policy parameters',
           }),
         });
@@ -134,6 +175,9 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
             severity: formSeverity,
             outcome: formOutcome,
             enabled: true,
+            department_scope: formDeptScope,
+            asset_scope: formAssetScope,
+            endpoint_enforceable: formEndpointEnforceable,
             change_note: formNote || 'Created new policy',
           }),
         });
@@ -151,7 +195,7 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
       <div className="page-header">
         <div>
           <h2>Policy Rule Library (Versioned &amp; Live Re-Evaluation)</h2>
-          <p>Starter rules P-001 to P-010 stored in DB. Editing or toggling automatically versions and re-evaluates decisions.</p>
+          <p>Starter rules P-001 to P-010 stored in DB. Empty scopes apply globally to all departments and assets.</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           {canEdit && (
@@ -165,6 +209,9 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
                 setFormSeverity('high');
                 setFormOutcome('likely_violation');
                 setFormCond('{"classifications": ["Restricted"], "destination_approved": false}');
+                setFormDeptScope([]);
+                setFormAssetScope([]);
+                setFormEndpointEnforceable(false);
                 setFormNote('New governance policy');
               }}
             >
@@ -202,6 +249,60 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
               <input className="input" style={{ flex: 1 }} placeholder="Change note" value={formNote} onChange={(e) => setFormNote(e.target.value)} />
             </div>
             <textarea rows={4} value={formCond} onChange={(e) => setFormCond(e.target.value)} />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ border: '1px solid #334155', borderRadius: 6, padding: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+                  Department Scope ({formDeptScope.length === 0 ? 'Empty = All Departments' : `${formDeptScope.length} selected`})
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {departments.map((d) => (
+                    <label key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                      <input
+                        type="checkbox"
+                        checked={formDeptScope.includes(d.id)}
+                        onChange={() => toggleScopeValue(formDeptScope, setFormDeptScope, d.id)}
+                      />
+                      {d.id} ({d.name})
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div style={{ border: '1px solid #334155', borderRadius: 6, padding: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+                  Asset Scope ({formAssetScope.length === 0 ? 'Empty = All Assets' : `${formAssetScope.length} selected`})
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, maxHeight: 110, overflowY: 'auto' }}>
+                  {['Restricted', 'Confidential', 'Internal', 'Public'].map((cls) => (
+                    <label key={cls} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: '#93c5fd' }}>
+                      <input
+                        type="checkbox"
+                        checked={formAssetScope.includes(cls)}
+                        onChange={() => toggleScopeValue(formAssetScope, setFormAssetScope, cls)}
+                      />
+                      Class:{cls}
+                    </label>
+                  ))}
+                  {assets.map((a) => (
+                    <label key={a.asset_id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                      <input
+                        type="checkbox"
+                        checked={formAssetScope.includes(a.asset_id)}
+                        onChange={() => toggleScopeValue(formAssetScope, setFormAssetScope, a.asset_id)}
+                      />
+                      {a.asset_id}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={formEndpointEnforceable}
+                onChange={(e) => setFormEndpointEnforceable(e.target.checked)}
+              />
+              Mark policy eligible for endpoint distribution (advisory metadata)
+            </label>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-primary btn-sm" onClick={saveEdit}>Save &amp; Re-evaluate</button>
               <button className="btn btn-secondary btn-sm" onClick={() => { setEditing(null); setShowNew(false); }}>Cancel</button>
@@ -217,6 +318,7 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
               <th>ID</th>
               <th>Version</th>
               <th>Policy Name &amp; Description</th>
+              <th>Scope (Dept / Asset)</th>
               <th>Severity</th>
               <th>Outcome</th>
               <th>Status</th>
@@ -232,6 +334,16 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
                   <td>
                     <strong>{p.name}</strong>
                     <div style={{ fontSize: 12, color: '#94a3b8' }}>{p.description}</div>
+                  </td>
+                  <td style={{ fontSize: 11 }}>
+                    <div>
+                      <strong>Dept:</strong>{' '}
+                      {p.department_scope && p.department_scope.length > 0 ? p.department_scope.join(', ') : 'All'}
+                    </div>
+                    <div>
+                      <strong>Asset:</strong>{' '}
+                      {p.asset_scope && p.asset_scope.length > 0 ? p.asset_scope.join(', ') : 'All'}
+                    </div>
                   </td>
                   <td>{p.severity}</td>
                   <td><code>{p.outcome}</code></td>
@@ -267,12 +379,12 @@ export function PoliciesPage({ userRole }: { userRole: string }) {
                 </tr>
                 {expandedHistory === p.policy_id && (
                   <tr key={`${p.policy_id}-hist`}>
-                    <td colSpan={7} style={{ background: '#0f172a' }}>
+                    <td colSpan={8} style={{ background: '#0f172a' }}>
                       <strong>Version History for {p.policy_id}</strong>
                       <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12 }}>
                         {p.versions.map((v) => (
                           <li key={v.version}>
-                            <strong>v{v.version}</strong> ({v.enabled ? 'Enabled' : 'Disabled'}, outcome: {v.outcome}) — by {v.changed_by} at {v.changed_at}: <em>{v.change_note}</em>
+                            <strong>v{v.version}</strong> ({v.enabled ? 'Enabled' : 'Disabled'}, outcome: {v.outcome}, deptScope: {v.department_scope?.length ? v.department_scope.join(',') : 'All'}, assetScope: {v.asset_scope?.length ? v.asset_scope.join(',') : 'All'}) — by {v.changed_by} at {v.changed_at}: <em>{v.change_note}</em>
                           </li>
                         ))}
                       </ul>

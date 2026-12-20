@@ -19,6 +19,7 @@ from app.schemas import (
     LoginRequest,
     TokenResponse,
     UserCreateRequest,
+    UserPasswordResetRequest,
     UserUpdateRequest,
 )
 from app.seed_loader import log_audit
@@ -72,7 +73,8 @@ def bootstrap_admin_endpoint(req: BootstrapAdminRequest, db: Session = Depends(g
 
 @router.post("/login", response_model=TokenResponse)
 def login(req: LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(UserAccount).filter(UserAccount.username == req.username, UserAccount.active.is_(True)).first()
+    clean_username = (req.username or "").strip()
+    user = db.query(UserAccount).filter(UserAccount.username == clean_username, UserAccount.active.is_(True)).first()
     if not user or not verify_password(req.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
     token = create_access_token(user)
@@ -84,6 +86,14 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
         display_name=user.display_name,
         role=user.role,
     )
+
+
+@router.post("/logout")
+def logout(user: UserAccount = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Record explicit logout in the audit log (client discards bearer token)."""
+    log_audit(db, who=user.username, role=user.role, what="logout", object_type="user_account", object_id=user.username)
+    db.commit()
+    return {"status": "logged_out", "username": user.username}
 
 
 @router.get("/me")
@@ -98,10 +108,10 @@ def me(user: UserAccount = Depends(get_current_user)):
 
 @router.get("/users")
 def list_users(
-    user: UserAccount = Depends(require_roles(["admin", "reviewer", "analyst", "read_only"])),
+    admin: UserAccount = Depends(require_roles(["admin"])),
     db: Session = Depends(get_db),
 ):
-    users = db.query(UserAccount).all()
+    users = db.query(UserAccount).order_by(UserAccount.username.asc()).all()
     return [
         {
             "username": u.username,
@@ -172,7 +182,20 @@ def update_user(
     if not target:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
+    before = {"role": target.role, "active": target.active, "display_name": target.display_name}
+
     if req.role is not None:
+        if target.username == admin.username and req.role != "admin":
+            other_admins = (
+                db.query(UserAccount)
+                .filter(UserAccount.role == "admin", UserAccount.active.is_(True), UserAccount.username != admin.username)
+                .count()
+            )
+            if other_admins == 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Cannot change role of your own account when no other active administrator exists.",
+                )
         target.role = req.role
     if req.active is not None:
         if target.username == admin.username and req.active is False:
@@ -188,7 +211,8 @@ def update_user(
         what="update_user",
         object_type="user_account",
         object_id=target.username,
-        after_obj={"role": target.role, "active": target.active},
+        before_obj=before,
+        after_obj={"role": target.role, "active": target.active, "display_name": target.display_name},
     )
     db.commit()
     return {
@@ -198,3 +222,34 @@ def update_user(
         "department_id": target.department_id,
         "active": target.active,
     }
+
+
+@router.post("/users/{target_username}/reset-password")
+def reset_user_password(
+    target_username: str,
+    req: UserPasswordResetRequest,
+    admin: UserAccount = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db),
+):
+    """Securely reset a user's password (Administrator only; hashes immediately and never logs plaintext)."""
+    target = db.query(UserAccount).filter(UserAccount.username == target_username).first()
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    try:
+        validate_password_strength(req.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    target.password_hash = hash_password(req.new_password)
+    log_audit(
+        db,
+        who=admin.username,
+        role=admin.role,
+        what="reset_password",
+        object_type="user_account",
+        object_id=target.username,
+        after_obj={"password_reset_by": admin.username},
+    )
+    db.commit()
+    return {"status": "password_reset", "username": target.username}

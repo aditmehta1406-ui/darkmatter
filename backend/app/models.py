@@ -69,6 +69,7 @@ class Vendor(Base):
 
     vendor_id = Column(String, primary_key=True)
     name = Column(String, nullable=False)
+    description = Column(Text, default="")
     contract_start = Column(String, nullable=False)  # YYYY-MM-DD
     contract_end = Column(String, nullable=False)    # YYYY-MM-DD
     dsa_flag = Column(Boolean, default=False)
@@ -107,6 +108,9 @@ class Policy(Base):
     severity = Column(String, default="high")      # low, medium, high, critical
     outcome = Column(String, nullable=False)       # permitted, likely_violation, needs_review, insufficient_evidence
     enabled = Column(Boolean, default=True)
+    department_scope = Column(Text, default="[]")  # JSON list of department IDs
+    asset_scope = Column(Text, default="[]")       # JSON list of asset IDs / classifications
+    endpoint_enforceable = Column(Boolean, default=False)
     updated_at = Column(DateTime, default=utcnow)
     updated_by = Column(String, default="system")
 
@@ -123,6 +127,9 @@ class PolicyVersion(Base):
     severity = Column(String, nullable=False)
     outcome = Column(String, nullable=False)
     enabled = Column(Boolean, nullable=False)
+    department_scope = Column(Text, default="[]")
+    asset_scope = Column(Text, default="[]")
+    endpoint_enforceable = Column(Boolean, default=False)
     changed_by = Column(String, nullable=False)
     changed_at = Column(DateTime, default=utcnow)
     change_note = Column(Text, default="")
@@ -137,6 +144,8 @@ class Approval(Base):
     valid_to = Column(String, nullable=False)
     approver = Column(String, nullable=False)
     reason = Column(Text, nullable=False)
+    status = Column(String, default="active")         # active, revoked, expired
+    evidence_refs = Column(Text, default="[]")        # JSON list of evidence references
 
 
 class RawActivityImport(Base):
@@ -168,6 +177,14 @@ class Activity(Base):
     approval_ref = Column(String, nullable=True)
     business_purpose = Column(Text, nullable=True)
     raw_payload = Column(Text, nullable=False)
+    data_source = Column(String, default="seed_demo", nullable=False, index=True)  # seed_demo | csv_import | endpoint_telemetry
+    endpoint_id = Column(String, ForeignKey("endpoints.endpoint_id"), nullable=True, index=True)
+    external_event_id = Column(String, nullable=True, index=True)
+    process_name = Column(String, nullable=True)
+    file_path = Column(Text, nullable=True)
+    file_hash = Column(String, nullable=True)
+    collection_source = Column(String, nullable=True)
+    event_category = Column(String, nullable=True)
 
 
 class Decision(Base):
@@ -272,3 +289,85 @@ class SystemSetting(Base):
     value = Column(Text, nullable=False)
     updated_at = Column(DateTime, default=utcnow)
     updated_by = Column(String, default="system")
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    org_id = Column(String, primary_key=True)
+    name = Column(String, nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+
+
+class Endpoint(Base):
+    __tablename__ = "endpoints"
+
+    endpoint_id = Column(String, primary_key=True)
+    org_id = Column(String, ForeignKey("organizations.org_id"), nullable=False, index=True)
+    device_name = Column(String, nullable=False)
+    hostname = Column(String, nullable=False)
+    os_version = Column(String, nullable=False)
+    agent_version = Column(String, default="1.0.0", nullable=False)
+    enrolled_user = Column(String, nullable=True)
+    enrolled_employee_id = Column(String, nullable=True)
+    status = Column(String, default="pending_enrollment", nullable=False, index=True)  # pending_enrollment | active | offline | disabled | revoked
+    monitoring_status = Column(String, default="healthy", nullable=False)  # healthy | degraded | paused | unavailable | disabled
+    sync_status = Column(String, default="synced", nullable=False)  # synced | pending | error | offline
+    credential_hash = Column(String, nullable=False)
+    credential_prefix = Column(String, nullable=False)
+    last_seen_at = Column(DateTime, nullable=True)
+    last_sync_at = Column(DateTime, nullable=True)
+    enrolled_at = Column(DateTime, default=utcnow)
+    revoked_at = Column(DateTime, nullable=True)
+    revoked_by = Column(String, nullable=True)
+    revoke_reason = Column(Text, nullable=True)
+    ip_address = Column(String, nullable=True)
+    metadata_json = Column(Text, default="{}")
+
+
+class EnrollmentToken(Base):
+    __tablename__ = "enrollment_tokens"
+
+    token_id = Column(String, primary_key=True)
+    org_id = Column(String, ForeignKey("organizations.org_id"), nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    token_prefix = Column(String, nullable=False)
+    intended_device_name = Column(String, nullable=True)
+    created_by = Column(String, nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    used_by_endpoint_id = Column(String, ForeignKey("endpoints.endpoint_id"), nullable=True)
+    revoked = Column(Boolean, default=False)
+
+
+class EndpointHeartbeat(Base):
+    __tablename__ = "endpoint_heartbeats"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    endpoint_id = Column(String, ForeignKey("endpoints.endpoint_id"), nullable=False, index=True)
+    recorded_at = Column(DateTime, default=utcnow, index=True)
+    monitoring_status = Column(String, nullable=False)
+    sync_status = Column(String, nullable=False)
+    queue_depth = Column(Integer, default=0)
+    cpu_pct = Column(String, nullable=True)
+    memory_mb = Column(Integer, nullable=True)
+    agent_version = Column(String, nullable=False)
+    collector_states_json = Column(Text, default="{}")
+    last_error = Column(Text, nullable=True)
+
+
+class TelemetryIngestRecord(Base):
+    __tablename__ = "telemetry_ingest_records"
+
+    ingest_id = Column(String, primary_key=True)
+    endpoint_id = Column(String, ForeignKey("endpoints.endpoint_id"), nullable=False, index=True)
+    event_id = Column(String, nullable=False, index=True)
+    batch_id = Column(String, nullable=False, index=True)
+    received_at = Column(DateTime, default=utcnow, index=True)
+    event_timestamp = Column(String, nullable=False)
+    event_category = Column(String, nullable=False)
+    validation_status = Column(String, nullable=False)  # accepted | duplicate_skipped | rejected_revoked | rejected_invalid
+    rejection_reason = Column(Text, nullable=True)
+    activity_id = Column(String, ForeignKey("activities.activity_id"), nullable=True)
+    raw_payload = Column(Text, nullable=False)

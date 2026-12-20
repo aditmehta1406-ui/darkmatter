@@ -13,9 +13,11 @@ from app.models import (
     Department,
     Destination,
     Employee,
+    Endpoint,
     UserAccount,
     Vendor,
 )
+from app.routers.endpoints_router import compute_effective_endpoint_status
 
 router = APIRouter(prefix="/api/dashboard", tags=["Executive Dashboard"])
 
@@ -102,8 +104,23 @@ def compute_dashboard_summary(db: Session) -> dict:
     open_cases = sum(1 for c in cases if c.status != "closed")
     closed_cases = sum(1 for c in cases if c.status == "closed")
 
+    endpoints = db.query(Endpoint).all()
+    ep_counts = {"total": len(endpoints), "active": 0, "offline": 0, "disabled": 0, "revoked": 0, "healthy_monitoring": 0}
+    for ep in endpoints:
+        eff = compute_effective_endpoint_status(ep)
+        if eff in ep_counts:
+            ep_counts[eff] += 1
+        if eff == "active" and ep.monitoring_status == "healthy":
+            ep_counts["healthy_monitoring"] += 1
+
+    by_source = Counter(a.data_source or "seed_demo" for a in activities)
+
     return {
         "total_activities": len(activities),
+        "real_telemetry_count": by_source.get("endpoint_telemetry", 0),
+        "seed_demo_count": by_source.get("seed_demo", 0),
+        "csv_import_count": by_source.get("csv_import", 0),
+        "endpoint_stats": ep_counts,
         "by_state": dict(by_state),
         "by_category": [{"category": k, "count": v} for k, v in by_category.items()],
         "by_department": [v for v in by_dept_map.values() if v["total"] > 0],

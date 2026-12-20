@@ -303,7 +303,7 @@ def generate():
                 "classifications": ["Restricted", "Confidential"],
                 "destination_type": "AI",
                 "destination_approved": False,
-                "actions": ["upload", "share", "transfer", "sync"],
+                "actions": ["upload", "share", "transfer", "sync", "prompt"],
             },
         },
         {
@@ -549,7 +549,7 @@ def generate():
                 ("EMP-001", "share", "ASSET-002", "SharePoint-Finance", "DEST-VND-001", 11_000_000, "APP-001"),
                 ("VND-002", "download", "ASSET-008", "SharePoint-Vendor-Bridge", "DEST-VND-002", 6_500_000, "APP-EXT-002"),
                 ("EMP-006", "upload", "ASSET-006", "Git-Internal-Sec", "DEST-INT-GIT", 1_800_000, "APP-008"),
-                ("EMP-010", "upload", "ASSET-009", "Git-Internal-Platform", "DEST-AI-ENTGPT", 2_400_000, "APP-003"),
+                ("EMP-010", "prompt", "ASSET-009", "Git-Internal-Platform", "DEST-AI-ENTGPT", 2_400_000, "APP-003"),
                 ("EMP-016", "share", "ASSET-015", "Legal-DMS", "DEST-VND-001", 9_100_000, "APP-001"),
                 ("EMP-020", "transfer", "ASSET-007", "Git-Internal-Platform", "DEST-CLD-S3PROD", 42_000_000, "APP-007"),
                 ("EMP-023", "access", "ASSET-006", "Git-Internal-Sec", "DEST-INT-GIT", 3_100_000, "APP-008"),
@@ -562,17 +562,17 @@ def generate():
             add_row(*base, day, hour, minute)
 
     # --- Class B: 25 Clear Policy Violations ---
-    # 10 Shadow-AI uploads (P-001)
+    # 10 Shadow-AI uploads and prompts (P-001)
     shadow_ai_cases = [
         ("EMP-003", "upload", "ASSET-003", "AWS-S3-Finance-Vault", "DEST-AI-SHADOW1", 14_500_000, "", "Summarising customer billing CSV in PromptGenie Cloud AI"),
-        ("EMP-005", "upload", "ASSET-005", "SharePoint-Finance", "DEST-AI-SHADOW2", 8_900_000, "", "Generating cashflow slides with SynthMind Assistant"),
-        ("EMP-007", "upload", "ASSET-006", "Git-Internal-Sec", "DEST-AI-SHADOW1", 3_200_000, "", "Debugging key rotation script via external PromptGenie"),
-        ("EMP-011", "upload", "ASSET-009", "Git-Internal-Platform", "DEST-AI-SHADOW3", 5_400_000, "", "Checking YAML gateway config in QuickSummaryBot.io"),
+        ("EMP-005", "prompt", "ASSET-005", "SharePoint-Finance", "DEST-AI-SHADOW2", 8_900_000, "", "Generating cashflow slides with SynthMind Assistant"),
+        ("EMP-007", "prompt", "ASSET-006", "Git-Internal-Sec", "DEST-AI-SHADOW1", 3_200_000, "", "Debugging key rotation script via external PromptGenie"),
+        ("EMP-011", "prompt", "ASSET-009", "Git-Internal-Platform", "DEST-AI-SHADOW3", 5_400_000, "", "Checking YAML gateway config in QuickSummaryBot.io"),
         ("EMP-013", "upload", "ASSET-011", "HRIS-Vault", "DEST-AI-SHADOW2", 11_200_000, "", "Analyzing payroll spreadsheet in SynthMind Assistant"),
-        ("EMP-014", "upload", "ASSET-013", "HRIS-Vault", "DEST-AI-SHADOW3", 6_700_000, "", "Drafting executive comp memo using QuickSummaryBot.io"),
+        ("EMP-014", "prompt", "ASSET-013", "HRIS-Vault", "DEST-AI-SHADOW3", 6_700_000, "", "Drafting executive comp memo using QuickSummaryBot.io"),
         ("EMP-017", "upload", "ASSET-015", "Legal-DMS", "DEST-AI-SHADOW1", 16_000_000, "", "Reviewing vendor DPA clauses in PromptGenie Cloud AI"),
-        ("EMP-018", "upload", "ASSET-016", "Legal-DMS-Restricted", "DEST-AI-SHADOW2", 29_000_000, "", "Summarizing M&A dossier via SynthMind Assistant"),
-        ("EMP-026", "upload", "ASSET-003", "AWS-S3-Finance-Vault", "DEST-AI-SHADOW3", 9_800_000, "", "Extracting top customer accounts in QuickSummaryBot.io"),
+        ("EMP-018", "prompt", "ASSET-016", "Legal-DMS-Restricted", "DEST-AI-SHADOW2", 29_000_000, "", "Summarizing M&A dossier via SynthMind Assistant"),
+        ("EMP-026", "prompt", "ASSET-003", "AWS-S3-Finance-Vault", "DEST-AI-SHADOW3", 9_800_000, "", "Extracting top customer accounts in QuickSummaryBot.io"),
         ("EMP-028", "upload", "ASSET-004", "SharePoint-Vendor-Bridge", "DEST-AI-SHADOW1", 7_400_000, "", "Formatting vendor tax pack in PromptGenie Cloud AI"),
     ]
     for idx, c in enumerate(shadow_ai_cases):

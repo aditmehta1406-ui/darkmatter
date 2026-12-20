@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 480
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     default_retention_days: int = 90
+    endpoint_offline_seconds: int = 180
+    ssl_certfile: str = ""
+    ssl_keyfile: str = ""
     seed_dir: str = str(SEED_DIR)
 
     # One-time initial administrator bootstrap (no hardcoded credentials)

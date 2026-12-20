@@ -5,6 +5,14 @@ import { StateBadge } from './StateBadge';
 
 export interface ActivityItem {
   activity_id: string;
+  data_source?: string;
+  endpoint_id?: string | null;
+  device_name?: string | null;
+  process_name?: string | null;
+  file_path?: string | null;
+  file_hash?: string | null;
+  collection_source?: string | null;
+  event_category?: string | null;
   timestamp: string;
   timestamp_raw: string;
   actor_id: string | null;
@@ -82,13 +90,24 @@ export function InvestigationDrawer({ activity, userRole, onClose, onCaseCreated
       <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <h2 style={{ margin: 0, fontSize: 19 }}>{activity.activity_id} — Six-Question Investigation</h2>
               <StateBadge state={activity.decision_state} />
+              <span className={`badge ${activity.data_source === 'endpoint_telemetry' ? 'badge-permitted' : 'badge-neutral'}`}>
+                {activity.data_source === 'endpoint_telemetry' ? 'LIVE ENDPOINT TELEMETRY' : (activity.data_source || 'seed_demo').toUpperCase()}
+              </span>
             </div>
             <p style={{ margin: '4px 0 0', color: '#94a3b8', fontSize: 12 }}>
               Normalized Timestamp: {activity.timestamp} (Raw: {activity.timestamp_raw})
+              {activity.endpoint_id ? ` | Endpoint: ${activity.device_name || activity.endpoint_id} (${activity.endpoint_id})` : ''}
+              {activity.process_name ? ` | Process: ${activity.process_name}` : ''}
+              {activity.collection_source ? ` | Collector: ${activity.collection_source}` : ''}
             </p>
+            {activity.file_path && (
+              <p style={{ margin: '3px 0 0', color: '#cbd5e1', fontSize: 11.5 }}>
+                File Path: <code>{activity.file_path}</code>
+              </p>
+            )}
           </div>
           <button className="btn btn-secondary btn-sm" onClick={onClose} aria-label="Close investigation panel">
             <X size={16} />

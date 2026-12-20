@@ -1,13 +1,16 @@
 import json
+import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user
+from app.auth import get_current_user, require_roles
 from app.database import get_db
-from app.graph_builder import build_graph_payload
+from app.decision_engine import evaluate_all_activities
+from app.graph_builder import build_graph_payload, rebuild_lineage_edges
 from app.models import (
     Activity,
+    Approval,
     AssetLocation,
     AuditLog,
     DataAsset,
@@ -20,6 +23,15 @@ from app.models import (
     Vendor,
     VendorAccess,
 )
+from app.schemas import (
+    ApprovalUpsertRequest,
+    RoleCreateRequest,
+    RoleUpdateRequest,
+    VendorGrantCreateRequest,
+    VendorGrantRevokeRequest,
+    VendorUpsertRequest,
+)
+from app.seed_loader import log_audit, normalize_timestamp
 
 router = APIRouter(prefix="/api", tags=["Governance Modules"])
 
@@ -68,6 +80,8 @@ def access_map(
                 "name": emp.name,
                 "email": emp.email,
                 "department": dept.name if dept else emp.department_id,
+                "department_id": emp.department_id,
+                "role_id": emp.role_id,
                 "role": role.name if role else emp.role_id,
                 "groups": json.loads(emp.groups or "[]"),
                 "allowed_classifications": allowed,
@@ -79,7 +93,130 @@ def access_map(
                 "role_inconsistent": role_mismatch,
             }
         )
-    return {"employees": rows, "departments": [{"id": d.id, "name": d.name, "risk_tier": d.risk_tier} for d in departments.values()]}
+    return {
+        "employees": rows,
+        "departments": [{"id": d.id, "name": d.name, "risk_tier": d.risk_tier} for d in departments.values()],
+        "roles": [
+            {
+                "id": r.id,
+                "name": r.name,
+                "description": r.description,
+                "baseline_download_mb": r.baseline_download_mb,
+                "allowed_classifications": json.loads(r.allowed_classifications or "[]"),
+            }
+            for r in roles.values()
+        ],
+    }
+
+
+def _serialize_role(r: Role, employee_count: int) -> dict:
+    return {
+        "id": r.id,
+        "name": r.name,
+        "description": r.description,
+        "baseline_download_mb": r.baseline_download_mb,
+        "allowed_classifications": json.loads(r.allowed_classifications or "[]"),
+        "employee_count": employee_count,
+    }
+
+
+@router.get("/roles")
+def list_roles(
+    current_user: UserAccount = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    counts: dict[str, int] = {}
+    for emp in db.query(Employee).all():
+        counts[emp.role_id] = counts.get(emp.role_id, 0) + 1
+    roles = db.query(Role).order_by(Role.id.asc()).all()
+    return {"roles": [_serialize_role(r, counts.get(r.id, 0)) for r in roles]}
+
+
+@router.post("/roles", status_code=201)
+def create_role(
+    req: RoleCreateRequest,
+    current_user: UserAccount = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db),
+):
+    rid = (req.id or f"ROLE-{uuid.uuid4().hex[:6].upper()}").strip()
+    if db.query(Role).filter(Role.id == rid).first():
+        raise HTTPException(status_code=409, detail=f"Role {rid} already exists")
+    if db.query(Role).filter(Role.name == req.name.strip()).first():
+        raise HTTPException(status_code=409, detail=f"Role name '{req.name}' already exists")
+
+    role = Role(
+        id=rid,
+        name=req.name.strip(),
+        description=req.description.strip(),
+        baseline_download_mb=req.baseline_download_mb,
+        allowed_classifications=json.dumps(req.allowed_classifications),
+    )
+    db.add(role)
+    log_audit(
+        db,
+        who=current_user.username,
+        role=current_user.role,
+        what="create",
+        object_type="role",
+        object_id=rid,
+        after_obj={
+            "name": role.name,
+            "baseline_download_mb": role.baseline_download_mb,
+            "allowed_classifications": req.allowed_classifications,
+        },
+    )
+    db.commit()
+    return {"role": _serialize_role(role, 0)}
+
+
+@router.put("/roles/{role_id}")
+def update_role(
+    role_id: str,
+    req: RoleUpdateRequest,
+    current_user: UserAccount = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db),
+):
+    role = db.query(Role).filter(Role.id == role_id).first()
+    if not role:
+        raise HTTPException(status_code=404, detail=f"Role {role_id} not found")
+
+    conflict = db.query(Role).filter(Role.name == req.name.strip(), Role.id != role_id).first()
+    if conflict:
+        raise HTTPException(status_code=409, detail=f"Role name '{req.name}' already exists")
+
+    before = {
+        "name": role.name,
+        "description": role.description,
+        "baseline_download_mb": role.baseline_download_mb,
+        "allowed_classifications": json.loads(role.allowed_classifications or "[]"),
+    }
+
+    role.name = req.name.strip()
+    role.description = req.description.strip()
+    role.baseline_download_mb = req.baseline_download_mb
+    role.allowed_classifications = json.dumps(req.allowed_classifications)
+
+    after = {
+        "name": role.name,
+        "description": role.description,
+        "baseline_download_mb": role.baseline_download_mb,
+        "allowed_classifications": req.allowed_classifications,
+    }
+    log_audit(
+        db,
+        who=current_user.username,
+        role=current_user.role,
+        what="edit",
+        object_type="role",
+        object_id=role_id,
+        before_obj=before,
+        after_obj=after,
+    )
+    db.commit()
+    counts = evaluate_all_activities(db)
+    rebuild_lineage_edges(db)
+    emp_count = db.query(Employee).filter(Employee.role_id == role_id).count()
+    return {"role": _serialize_role(role, emp_count), "decision_counts": counts}
 
 
 @router.get("/vendors")
@@ -144,6 +281,7 @@ def third_party_exposure(
             {
                 "vendor_id": v.vendor_id,
                 "name": v.name,
+                "description": getattr(v, "description", "") or "",
                 "contract_start": v.contract_start,
                 "contract_end": v.contract_end,
                 "effective_end": effective_end,
@@ -155,7 +293,303 @@ def third_party_exposure(
                 "activities": related_acts,
             }
         )
-    return {"vendors": out}
+    dests_out = [
+        {"dest_id": d.dest_id, "name": d.name, "type": d.type, "approved": d.approved}
+        for d in destinations.values()
+        if d.type in ("vendor", "cloud")
+    ]
+    return {"vendors": out, "available_destinations": dests_out}
+
+
+def _validate_vendor_extension(ext: dict | None, contract_end: str) -> str | None:
+    if not ext:
+        return None
+    ext_until = str(ext.get("extended_until") or "").strip()
+    if not ext_until:
+        raise HTTPException(status_code=400, detail="extension_record must include extended_until (YYYY-MM-DD)")
+    if ext_until < contract_end:
+        raise HTTPException(status_code=400, detail="extended_until must not precede contract_end")
+    return json.dumps(
+        {
+            "extended_until": ext_until,
+            "approval_id": str(ext.get("approval_id") or "").strip() or None,
+            "reason": str(ext.get("reason") or "").strip(),
+        }
+    )
+
+
+@router.post("/vendors", status_code=201)
+def create_vendor(
+    req: VendorUpsertRequest,
+    current_user: UserAccount = Depends(require_roles(["admin", "reviewer"])),
+    db: Session = Depends(get_db),
+):
+    vid = (req.vendor_id or f"VND-{uuid.uuid4().hex[:6].upper()}").strip()
+    if db.query(Vendor).filter(Vendor.vendor_id == vid).first():
+        raise HTTPException(status_code=409, detail=f"Vendor {vid} already exists")
+
+    valid_dests = {d.dest_id for d in db.query(Destination).all()}
+    unknown_dests = [d for d in req.approved_destinations if d not in valid_dests]
+    if unknown_dests:
+        raise HTTPException(status_code=400, detail=f"Unknown destination IDs: {unknown_dests}")
+
+    ext_json = _validate_vendor_extension(req.extension_record, req.contract_end)
+    v = Vendor(
+        vendor_id=vid,
+        name=req.name.strip(),
+        description=req.description.strip(),
+        contract_start=req.contract_start,
+        contract_end=req.contract_end,
+        dsa_flag=req.dsa_flag,
+        approved_destinations=json.dumps(list(dict.fromkeys(req.approved_destinations))),
+        extension_record=ext_json,
+    )
+    db.add(v)
+    log_audit(
+        db,
+        who=current_user.username,
+        role=current_user.role,
+        what="create",
+        object_type="vendor",
+        object_id=vid,
+        after_obj={"name": v.name, "contract_end": v.contract_end, "dsa_flag": v.dsa_flag},
+    )
+    db.commit()
+    counts = evaluate_all_activities(db)
+    rebuild_lineage_edges(db)
+    return {"vendor_id": vid, "decision_counts": counts}
+
+
+@router.put("/vendors/{vendor_id}")
+def update_vendor(
+    vendor_id: str,
+    req: VendorUpsertRequest,
+    current_user: UserAccount = Depends(require_roles(["admin", "reviewer"])),
+    db: Session = Depends(get_db),
+):
+    v = db.query(Vendor).filter(Vendor.vendor_id == vendor_id).first()
+    if not v:
+        raise HTTPException(status_code=404, detail=f"Vendor {vendor_id} not found")
+
+    valid_dests = {d.dest_id for d in db.query(Destination).all()}
+    unknown_dests = [d for d in req.approved_destinations if d not in valid_dests]
+    if unknown_dests:
+        raise HTTPException(status_code=400, detail=f"Unknown destination IDs: {unknown_dests}")
+
+    ext_json = _validate_vendor_extension(req.extension_record, req.contract_end)
+    before = {
+        "name": v.name,
+        "description": getattr(v, "description", "") or "",
+        "contract_start": v.contract_start,
+        "contract_end": v.contract_end,
+        "dsa_flag": v.dsa_flag,
+        "approved_destinations": json.loads(v.approved_destinations or "[]"),
+        "extension_record": json.loads(v.extension_record) if v.extension_record else None,
+    }
+
+    v.name = req.name.strip()
+    v.description = req.description.strip()
+    v.contract_start = req.contract_start
+    v.contract_end = req.contract_end
+    v.dsa_flag = req.dsa_flag
+    v.approved_destinations = json.dumps(list(dict.fromkeys(req.approved_destinations)))
+    v.extension_record = ext_json
+
+    log_audit(
+        db,
+        who=current_user.username,
+        role=current_user.role,
+        what="edit",
+        object_type="vendor",
+        object_id=vendor_id,
+        before_obj=before,
+        after_obj={
+            "name": v.name,
+            "contract_end": v.contract_end,
+            "dsa_flag": v.dsa_flag,
+            "extension_record": json.loads(ext_json) if ext_json else None,
+        },
+    )
+    db.commit()
+    counts = evaluate_all_activities(db)
+    rebuild_lineage_edges(db)
+    return {"vendor_id": vendor_id, "decision_counts": counts}
+
+
+@router.post("/vendors/{vendor_id}/grants", status_code=201)
+def create_vendor_grant(
+    vendor_id: str,
+    req: VendorGrantCreateRequest,
+    current_user: UserAccount = Depends(require_roles(["admin", "reviewer"])),
+    db: Session = Depends(get_db),
+):
+    v = db.query(Vendor).filter(Vendor.vendor_id == vendor_id).first()
+    if not v:
+        raise HTTPException(status_code=404, detail=f"Vendor {vendor_id} not found")
+    gid = f"GRANT-{uuid.uuid4().hex[:6].upper()}"
+    grant = VendorAccess(
+        grant_id=gid,
+        vendor_id=vendor_id,
+        asset_workspace=req.asset_workspace.strip(),
+        granted_on=req.granted_on,
+        revoked_on=None,
+    )
+    db.add(grant)
+    log_audit(
+        db,
+        who=current_user.username,
+        role=current_user.role,
+        what="create",
+        object_type="vendor_access",
+        object_id=gid,
+        after_obj={"vendor_id": vendor_id, "asset_workspace": grant.asset_workspace, "granted_on": grant.granted_on},
+    )
+    db.commit()
+    counts = evaluate_all_activities(db)
+    rebuild_lineage_edges(db)
+    return {"grant_id": gid, "decision_counts": counts}
+
+
+@router.patch("/vendors/grants/{grant_id}/revoke")
+def revoke_vendor_grant(
+    grant_id: str,
+    req: VendorGrantRevokeRequest,
+    current_user: UserAccount = Depends(require_roles(["admin", "reviewer"])),
+    db: Session = Depends(get_db),
+):
+    grant = db.query(VendorAccess).filter(VendorAccess.grant_id == grant_id).first()
+    if not grant:
+        raise HTTPException(status_code=404, detail=f"Grant {grant_id} not found")
+    if req.revoked_on < grant.granted_on:
+        raise HTTPException(status_code=400, detail="revoked_on cannot precede granted_on")
+
+    before = {"revoked_on": grant.revoked_on}
+    grant.revoked_on = req.revoked_on
+    log_audit(
+        db,
+        who=current_user.username,
+        role=current_user.role,
+        what="edit",
+        object_type="vendor_access",
+        object_id=grant_id,
+        before_obj=before,
+        after_obj={"revoked_on": grant.revoked_on},
+    )
+    db.commit()
+    counts = evaluate_all_activities(db)
+    rebuild_lineage_edges(db)
+    return {"grant_id": grant_id, "revoked_on": grant.revoked_on, "decision_counts": counts}
+
+
+def _serialize_approval(a: Approval) -> dict:
+    return {
+        "approval_id": a.approval_id,
+        "scope": json.loads(a.scope or "{}"),
+        "valid_from": a.valid_from,
+        "valid_to": a.valid_to,
+        "approver": a.approver,
+        "reason": a.reason,
+        "status": getattr(a, "status", None) or "active",
+        "evidence_refs": json.loads(getattr(a, "evidence_refs", "[]") or "[]"),
+    }
+
+
+@router.get("/approvals")
+def list_approvals(
+    current_user: UserAccount = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    items = db.query(Approval).order_by(Approval.approval_id.asc()).all()
+    return {"approvals": [_serialize_approval(a) for a in items]}
+
+
+@router.post("/approvals", status_code=201)
+def create_approval(
+    req: ApprovalUpsertRequest,
+    current_user: UserAccount = Depends(require_roles(["admin", "reviewer"])),
+    db: Session = Depends(get_db),
+):
+    try:
+        vf_norm = normalize_timestamp(req.valid_from)
+        vt_norm = normalize_timestamp(req.valid_to)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if vt_norm < vf_norm:
+        raise HTTPException(status_code=400, detail="valid_to must not precede valid_from")
+    if not req.scope:
+        raise HTTPException(status_code=400, detail="Approval scope must specify at least one target attribute")
+
+    aid = (req.approval_id or f"APP-{uuid.uuid4().hex[:6].upper()}").strip()
+    if db.query(Approval).filter(Approval.approval_id == aid).first():
+        raise HTTPException(status_code=409, detail=f"Approval {aid} already exists")
+
+    appr = Approval(
+        approval_id=aid,
+        scope=json.dumps(req.scope),
+        valid_from=vf_norm,
+        valid_to=vt_norm,
+        approver=req.approver.strip(),
+        reason=req.reason.strip(),
+        status=req.status,
+        evidence_refs=json.dumps([r.strip() for r in req.evidence_refs if r.strip()]),
+    )
+    db.add(appr)
+    log_audit(
+        db,
+        who=current_user.username,
+        role=current_user.role,
+        what="create",
+        object_type="approval",
+        object_id=aid,
+        after_obj=_serialize_approval(appr),
+    )
+    db.commit()
+    counts = evaluate_all_activities(db)
+    return {"approval": _serialize_approval(appr), "decision_counts": counts}
+
+
+@router.put("/approvals/{approval_id}")
+def update_approval(
+    approval_id: str,
+    req: ApprovalUpsertRequest,
+    current_user: UserAccount = Depends(require_roles(["admin", "reviewer"])),
+    db: Session = Depends(get_db),
+):
+    appr = db.query(Approval).filter(Approval.approval_id == approval_id).first()
+    if not appr:
+        raise HTTPException(status_code=404, detail=f"Approval {approval_id} not found")
+    try:
+        vf_norm = normalize_timestamp(req.valid_from)
+        vt_norm = normalize_timestamp(req.valid_to)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if vt_norm < vf_norm:
+        raise HTTPException(status_code=400, detail="valid_to must not precede valid_from")
+    if not req.scope:
+        raise HTTPException(status_code=400, detail="Approval scope must specify at least one target attribute")
+
+    before = _serialize_approval(appr)
+    appr.scope = json.dumps(req.scope)
+    appr.valid_from = vf_norm
+    appr.valid_to = vt_norm
+    appr.approver = req.approver.strip()
+    appr.reason = req.reason.strip()
+    appr.status = req.status
+    appr.evidence_refs = json.dumps([r.strip() for r in req.evidence_refs if r.strip()])
+
+    log_audit(
+        db,
+        who=current_user.username,
+        role=current_user.role,
+        what="edit",
+        object_type="approval",
+        object_id=approval_id,
+        before_obj=before,
+        after_obj=_serialize_approval(appr),
+    )
+    db.commit()
+    counts = evaluate_all_activities(db)
+    return {"approval": _serialize_approval(appr), "decision_counts": counts}
 
 
 @router.get("/shadow-ai")
@@ -172,6 +606,7 @@ def shadow_ai_governance(
     events = []
     by_service: dict[str, dict] = {}
     by_classification: dict[str, int] = {}
+    by_action: dict[str, int] = {}
 
     for act in db.query(Activity).all():
         if act.destination not in ai_dests:
@@ -181,6 +616,7 @@ def shadow_ai_governance(
         asset = assets.get(act.asset_id) if act.asset_id else None
         emp = employees.get(act.actor_id) if act.actor_id else None
         cls_name = asset.classification if asset else "Unknown"
+        act_name = act.action or "unknown"
 
         svc = by_service.setdefault(
             dest.dest_id,
@@ -190,12 +626,14 @@ def shadow_ai_governance(
         if not dest.approved and cls_name in ("Restricted", "Confidential"):
             svc["unapproved_sensitive"] += 1
         by_classification[cls_name] = by_classification.get(cls_name, 0) + 1
+        by_action[act_name] = by_action.get(act_name, 0) + 1
 
         events.append(
             {
                 "activity_id": act.activity_id,
                 "timestamp": act.timestamp,
                 "actor_name": emp.name if emp else (act.actor_id or "Unknown"),
+                "action": act_name,
                 "asset_id": act.asset_id,
                 "asset_name": asset.name if asset else "Unknown",
                 "classification": cls_name,
@@ -211,6 +649,7 @@ def shadow_ai_governance(
     return {
         "ai_services": list(by_service.values()),
         "by_classification": [{"classification": k, "count": v} for k, v in by_classification.items()],
+        "by_action": [{"action": k, "count": v} for k, v in by_action.items()],
         "events": events,
     }
 

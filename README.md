@@ -227,3 +227,33 @@ _Screenshots are not included in this repository upload yet. Add screenshots und
 ## License
 
 No open-source license (`LICENSE` file) has been selected or added to this repository yet. All rights reserved by the repository owner pending explicit license selection.
+
+---
+
+## Endpoint Product Transformation (Windows Service + Desktop App + LAN HTTPS)
+
+DARKMATTER now includes an installable Windows endpoint monitoring and governance architecture alongside the centralized web console:
+
+- **Windows Background Service (`endpoint-agent/DarkMatter.Endpoint.Service`)**: `.NET 8` Windows Worker Service collecting file-system metadata (`FileActivityCollector`), removable USB media transfers (`RemovableMediaCollector`), and monitored egress/AI process context (`ProcessContextCollector`) into a DPAPI-protected local SQLite FIFO queue (`%ProgramData%\DARKMATTER\Agent\agent.db`), syncing over HTTPS with deduplication and exponential backoff.
+- **Windows Desktop Endpoint Client (`endpoint-agent/DarkMatter.Endpoint.Desktop`)**: Standalone WPF desktop application communicating strictly over ACL-restricted Named Pipe `\\.\pipe\DarkMatterAgentIpc` for enrollment, identity/health display, and controlled server reconnect.
+- **Endpoint Management & Live Telemetry Correlation**: Administrator console **Endpoint Fleet** tab (`EndpointsPage.tsx`), single-use enrollment tokens, endpoint disable/revocation, clear `endpoint_telemetry` vs. `seed_demo` labeling, endpoint nodes in `GraphPage.tsx`, and Endpoint Fleet PDF/DOCX/HTML exports.
+- **Deployment & Documentation**:
+  - [Architecture & Transformation Design](docs/ARCHITECTURE_TRANSFORMATION.md)
+  - [Deployment, Installers & Two-Computer Guide](docs/DEPLOYMENT_AND_TWO_COMPUTER_GUIDE.md)
+  - [Telemetry, Data Minimization & Privacy Spec](docs/TELEMETRY_AND_PRIVACY_SPEC.md)
+  - Deployment scripts under `deploy/` (`deploy/certs/`, `deploy/postgres/`, `deploy/server/`, `deploy/endpoint/`).
+
+### Running Endpoint Tests & Packaging
+```powershell
+# Python backend + endpoint integration tests (23 tests)
+cd D:\DARKMATTER\backend
+.\.venv\Scripts\python.exe -m pytest -v
+
+# .NET 8 endpoint service, IPC, collector & DPAPI tests (5 tests)
+cd D:\DARKMATTER\endpoint-agent
+dotnet test DarkMatter.Endpoint.Tests\DarkMatter.Endpoint.Tests.csproj -v normal
+
+# Frontend TypeScript & Vite production build
+cd D:\DARKMATTER\frontend
+npm run build
+```

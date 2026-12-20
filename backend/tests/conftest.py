@@ -10,6 +10,7 @@ from app.database import Base, get_db
 from app.decision_engine import evaluate_all_activities
 from app.graph_builder import rebuild_lineage_edges
 from app.main import app
+from app.migrations import ensure_endpoint_reference_data
 from app.models import UserAccount
 from app.seed_loader import load_seed_data_if_empty
 
@@ -30,6 +31,7 @@ def test_db(tmp_path: Path):
 
     db = TestingSessionLocal()
     load_seed_data_if_empty(db, seed_dir=Path(settings.seed_dir))
+    ensure_endpoint_reference_data(db)
     evaluate_all_activities(db)
     rebuild_lineage_edges(db)
 

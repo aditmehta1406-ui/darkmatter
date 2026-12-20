@@ -18,6 +18,17 @@ import { apiFetch } from '../api';
 
 export interface DashboardSummary {
   total_activities: number;
+  real_telemetry_count?: number;
+  seed_demo_count?: number;
+  csv_import_count?: number;
+  endpoint_stats?: {
+    total: number;
+    active: number;
+    offline: number;
+    disabled: number;
+    revoked: number;
+    healthy_monitoring: number;
+  };
   by_state: Record<string, number>;
   by_category: Array<{ category: string; count: number }>;
   by_department: Array<{
@@ -113,6 +124,22 @@ export function DashboardPage({ onNavigateState }: { onNavigateState: (state: st
           <div className="kpi-label">Open Governance Cases</div>
           <div className="kpi-value" style={{ color: '#60a5fa' }}>{summary.open_cases}</div>
           <div style={{ fontSize: 11, color: '#94a3b8' }}>Closed: {summary.closed_cases} / Total: {summary.total_cases}</div>
+        </div>
+        <div className="card">
+          <div className="kpi-label">Enrolled Endpoints (Active / Offline)</div>
+          <div className="kpi-value" style={{ color: '#38bdf8' }}>
+            {summary.endpoint_stats?.active ?? 0} / {summary.endpoint_stats?.offline ?? 0}
+          </div>
+          <div style={{ fontSize: 11, color: '#94a3b8' }}>
+            Healthy: {summary.endpoint_stats?.healthy_monitoring ?? 0} | Revoked: {summary.endpoint_stats?.revoked ?? 0}
+          </div>
+        </div>
+        <div className="card">
+          <div className="kpi-label">Live Telemetry vs. Seed Demo</div>
+          <div className="kpi-value" style={{ color: '#22d3ee' }}>{summary.real_telemetry_count ?? 0}</div>
+          <div style={{ fontSize: 11, color: '#94a3b8' }}>
+            Seed Demo: {summary.seed_demo_count ?? 0} | Imports: {summary.csv_import_count ?? 0}
+          </div>
         </div>
       </div>
 

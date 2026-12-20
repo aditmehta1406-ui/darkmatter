@@ -16,6 +16,7 @@ from app.models import (
     Department,
     Destination,
     Employee,
+    Endpoint,
     RawActivityImport,
     Role,
     SystemSetting,
@@ -38,6 +39,7 @@ def _serialize_activity_row(
     vendors: dict[str, Vendor],
     destinations: dict[str, Destination],
     cases_by_act: dict[str, Case],
+    endpoints_by_id: dict[str, Endpoint] | None = None,
 ) -> dict:
     emp = employees.get(act.actor_id) if act.actor_id else None
     vnd = vendors.get(act.actor_id) if act.actor_id else None
@@ -46,9 +48,18 @@ def _serialize_activity_row(
     asset = assets.get(act.asset_id) if act.asset_id else None
     dest = destinations.get(act.destination) if act.destination else None
     case = cases_by_act.get(act.activity_id)
+    ep = (endpoints_by_id or {}).get(act.endpoint_id) if act.endpoint_id else None
 
     return {
         "activity_id": act.activity_id,
+        "data_source": act.data_source or "seed_demo",
+        "endpoint_id": act.endpoint_id,
+        "device_name": ep.device_name if ep else None,
+        "process_name": act.process_name,
+        "file_path": act.file_path,
+        "file_hash": act.file_hash,
+        "collection_source": act.collection_source,
+        "event_category": act.event_category,
         "timestamp": act.timestamp,
         "timestamp_raw": act.timestamp_raw,
         "actor_id": act.actor_id,
@@ -95,6 +106,8 @@ def list_activities(
     destination: str | None = Query(default=None),
     action: str | None = Query(default=None),
     state: str | None = Query(default=None),
+    data_source: str | None = Query(default=None),
+    endpoint_id: str | None = Query(default=None),
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
     current_user: UserAccount = Depends(get_current_user),
@@ -108,12 +121,17 @@ def list_activities(
     destinations = {d.dest_id: d for d in db.query(Destination).all()}
     decisions = {d.activity_id: d for d in db.query(Decision).all()}
     cases_by_act = {c.activity_id: c for c in db.query(Case).all()}
+    endpoints_by_id = {ep.endpoint_id: ep for ep in db.query(Endpoint).all()}
 
     rows = []
-    for act in db.query(Activity).order_by(Activity.activity_id.asc()).all():
+    for act in db.query(Activity).order_by(Activity.timestamp.desc(), Activity.activity_id.asc()).all():
         item = _serialize_activity_row(
-            act, decisions.get(act.activity_id), employees, departments, roles, assets, vendors, destinations, cases_by_act
+            act, decisions.get(act.activity_id), employees, departments, roles, assets, vendors, destinations, cases_by_act, endpoints_by_id
         )
+        if data_source and item["data_source"] != data_source:
+            continue
+        if endpoint_id and item["endpoint_id"] != endpoint_id:
+            continue
         if state and item["decision_state"] != state:
             continue
         if user and user.lower() not in (item["actor_id"] or "").lower() and user.lower() not in item["actor_name"].lower():
@@ -232,6 +250,7 @@ def get_activity_detail(
     destinations = {d.dest_id: d for d in db.query(Destination).all()}
     dec = db.query(Decision).filter(Decision.activity_id == activity_id).first()
     case = db.query(Case).filter(Case.activity_id == activity_id).first()
+    endpoints_by_id = {ep.endpoint_id: ep for ep in db.query(Endpoint).all()}
 
     log_audit(
         db,
@@ -243,7 +262,7 @@ def get_activity_detail(
     )
     db.commit()
 
-    detail = _serialize_activity_row(act, dec, employees, departments, roles, assets, vendors, destinations, {activity_id: case} if case else {})
+    detail = _serialize_activity_row(act, dec, employees, departments, roles, assets, vendors, destinations, {activity_id: case} if case else {}, endpoints_by_id)
     detail["raw_payload"] = act.raw_payload
     return detail
 

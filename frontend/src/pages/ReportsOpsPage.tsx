@@ -30,6 +30,9 @@ export function ReportsOpsPage({ userRole }: { userRole: string }) {
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newRole, setNewRole] = useState<'analyst' | 'reviewer' | 'read_only' | 'admin'>('analyst');
   const [newPassword, setNewPassword] = useState('');
+  const [resetUser, setResetUser] = useState<string | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [auditFilter, setAuditFilter] = useState<'all' | 'auth'>('all');
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -84,6 +87,40 @@ export function ReportsOpsPage({ userRole }: { userRole: string }) {
         body: JSON.stringify({ active: !u.active }),
       });
       setMsg(`Updated user '${u.username}' status.`);
+      loadAll();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function handleRoleChange(u: ManagedUser, nextRole: string) {
+    setError(null);
+    setMsg(null);
+    try {
+      await apiFetch<ManagedUser>(`/auth/users/${encodeURIComponent(u.username)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role: nextRole }),
+      });
+      setMsg(`Updated '${u.username}' role to '${nextRole}'.`);
+      loadAll();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function handleResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetUser) return;
+    setError(null);
+    setMsg(null);
+    try {
+      await apiFetch(`/auth/users/${encodeURIComponent(resetUser)}/reset-password`, {
+        method: 'POST',
+        body: JSON.stringify({ new_password: resetPassword }),
+      });
+      setMsg(`Password reset successfully for '${resetUser}'.`);
+      setResetUser(null);
+      setResetPassword('');
       loadAll();
     } catch (err) {
       setError((err as Error).message);
@@ -151,6 +188,12 @@ export function ReportsOpsPage({ userRole }: { userRole: string }) {
             </button>
             <button className="btn btn-secondary" onClick={() => apiDownload('/reports/executive?format=html', 'darkmatter_executive_summary.html')}>
               <Download size={15} /> Export Executive HTML
+            </button>
+            <button className="btn btn-secondary" onClick={() => apiDownload('/reports/endpoints?format=pdf', 'darkmatter_endpoints_report.pdf')}>
+              <Download size={15} /> Endpoint Fleet PDF
+            </button>
+            <button className="btn btn-secondary" onClick={() => apiDownload('/reports/endpoints?format=docx', 'darkmatter_endpoints_report.docx')}>
+              <Download size={15} /> Endpoint Fleet DOCX
             </button>
           </div>
         </div>
@@ -257,17 +300,74 @@ export function ReportsOpsPage({ userRole }: { userRole: string }) {
                 <tr key={u.username}>
                   <td><code>{u.username}</code></td>
                   <td>{u.display_name}</td>
-                  <td><span className="badge badge-neutral">{u.role}</span></td>
-                  <td>{u.active ? 'Active' : 'Disabled'}</td>
                   <td>
+                    <select
+                      className="input"
+                      style={{ padding: '4px 8px', fontSize: 12 }}
+                      value={u.role}
+                      onChange={(e) => handleRoleChange(u, e.target.value)}
+                    >
+                      <option value="admin">admin</option>
+                      <option value="reviewer">reviewer</option>
+                      <option value="analyst">analyst</option>
+                      <option value="read_only">read_only</option>
+                    </select>
+                  </td>
+                  <td>
+                    <span className={`badge ${u.active ? 'badge-permitted' : 'badge-likely_violation'}`}>
+                      {u.active ? 'Active' : 'Disabled'}
+                    </span>
+                  </td>
+                  <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <button className="btn btn-secondary btn-sm" type="button" onClick={() => handleToggleUser(u)}>
                       {u.active ? 'Disable' : 'Enable'}
+                    </button>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      onClick={() => {
+                        setResetUser(u.username);
+                        setResetPassword('');
+                        setError(null);
+                      }}
+                    >
+                      Reset Password
                     </button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {resetUser && (
+            <form
+              onSubmit={handleResetPassword}
+              style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 12, paddingTop: 12, borderTop: '1px solid #334155', flexWrap: 'wrap' }}
+            >
+              <strong style={{ fontSize: 13 }}>Reset Password for <code>{resetUser}</code>:</strong>
+              <input
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                placeholder="New Password (min 10 chars)"
+                required
+                minLength={10}
+                value={resetPassword}
+                onChange={(e) => setResetPassword(e.target.value)}
+                style={{ width: 240 }}
+              />
+              <button className="btn btn-primary btn-sm" type="submit">Save New Password</button>
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                onClick={() => {
+                  setResetUser(null);
+                  setResetPassword('');
+                }}
+              >
+                Cancel
+              </button>
+            </form>
+          )}
         </div>
       )}
 
@@ -300,7 +400,25 @@ export function ReportsOpsPage({ userRole }: { userRole: string }) {
       </div>
 
       <div className="card" style={{ overflowX: 'auto' }}>
-        <h3>Audit Log (Imports, Policy Edits, Decisions, Overrides, Views, Exports)</h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+          <h3 style={{ margin: 0 }}>Audit Log (Imports, Policy Edits, Decisions, Auth &amp; Account Actions)</h3>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              className={`btn btn-sm ${auditFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+              type="button"
+              onClick={() => setAuditFilter('all')}
+            >
+              All Events
+            </button>
+            <button
+              className={`btn btn-sm ${auditFilter === 'auth' ? 'btn-primary' : 'btn-secondary'}`}
+              type="button"
+              onClick={() => setAuditFilter('auth')}
+            >
+              Account &amp; Auth Events
+            </button>
+          </div>
+        </div>
         <table>
           <thead>
             <tr>
@@ -313,7 +431,13 @@ export function ReportsOpsPage({ userRole }: { userRole: string }) {
             </tr>
           </thead>
           <tbody>
-            {logs.map((l) => (
+            {logs
+              .filter((l) =>
+                auditFilter === 'all'
+                  ? true
+                  : l.object_type === 'user_account' || ['login', 'logout', 'bootstrap_admin', 'create_user', 'update_user', 'reset_password'].includes(l.what)
+              )
+              .map((l) => (
               <tr key={l.id}>
                 <td>{l.id}</td>
                 <td style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{l.timestamp}</td>

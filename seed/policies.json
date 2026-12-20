@@ -19,7 +19,8 @@
         "upload",
         "share",
         "transfer",
-        "sync"
+        "sync",
+        "prompt"
       ]
     }
   },

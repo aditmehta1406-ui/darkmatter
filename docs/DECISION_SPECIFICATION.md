@@ -26,3 +26,12 @@ Every `Decision` computes a structured `six_questions` payload:
 4. **What evidence supports it?** — Exact `activity_id`, normalized/raw timestamps, asset, destination, policy version, approval record, and duplicate locations.
 5. **What remains uncertain?** — Explicit list of missing fields, expired approvals, conflicting owners, or partial context.
 6. **What action is required?** — Proportionate remediation recommendation.
+
+## 3. Policy Department & Asset Scope Semantics
+Every policy stores `department_scope` (JSON list of department IDs) and `asset_scope` (JSON list of asset IDs and/or classification labels):
+
+- **Empty `department_scope` (`[]`)**: Global — applies to all departments and non-employee/vendor actors.
+- **Non-empty `department_scope`**: Applies only when the actor is an employee whose `department_id` belongs to `department_scope`.
+- **Empty `asset_scope` (`[]`)**: Global — applies to all catalogued data assets.
+- **Non-empty `asset_scope`**: Applies only when `asset.asset_id` or `asset.classification` belongs to `asset_scope`.
+- **Combined scopes**: Evaluated with logical **AND** — both constraints must match for the rule to fire. Scope matches and skipped-by-scope decisions are recorded inside `six_questions["what_evidence_supports_it"]["scope_evaluation"]`.

@@ -6,11 +6,12 @@ import { StateBadge } from '../components/StateBadge';
 
 interface Props {
   initialStateFilter?: string;
+  initialEndpointFilter?: string;
   userRole: string;
   onOpenCasesTab: () => void;
 }
 
-export function ExplorerPage({ initialStateFilter = '', userRole, onOpenCasesTab }: Props) {
+export function ExplorerPage({ initialStateFilter = '', initialEndpointFilter = '', userRole, onOpenCasesTab }: Props) {
   const [items, setItems] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -18,6 +19,8 @@ export function ExplorerPage({ initialStateFilter = '', userRole, onOpenCasesTab
 
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState(initialStateFilter);
+  const [dataSourceFilter, setDataSourceFilter] = useState('');
+  const [endpointFilter, setEndpointFilter] = useState(initialEndpointFilter);
   const [actionFilter, setActionFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [userFilter, setUserFilter] = useState('');
@@ -30,11 +33,17 @@ export function ExplorerPage({ initialStateFilter = '', userRole, onOpenCasesTab
     setStateFilter(initialStateFilter);
   }, [initialStateFilter]);
 
+  useEffect(() => {
+    setEndpointFilter(initialEndpointFilter);
+  }, [initialEndpointFilter]);
+
   function loadActivities() {
     setLoading(true);
     const params = new URLSearchParams();
     if (search) params.set('search', search);
     if (stateFilter) params.set('state', stateFilter);
+    if (dataSourceFilter) params.set('data_source', dataSourceFilter);
+    if (endpointFilter) params.set('endpoint_id', endpointFilter);
     if (actionFilter) params.set('action', actionFilter);
     if (deptFilter) params.set('department', deptFilter);
     if (userFilter) params.set('user', userFilter);
@@ -54,7 +63,7 @@ export function ExplorerPage({ initialStateFilter = '', userRole, onOpenCasesTab
 
   useEffect(() => {
     loadActivities();
-  }, [stateFilter, actionFilter, deptFilter]);
+  }, [stateFilter, dataSourceFilter, endpointFilter, actionFilter, deptFilter]);
 
   async function openDetail(item: ActivityItem) {
     try {
@@ -95,11 +104,19 @@ export function ExplorerPage({ initialStateFilter = '', userRole, onOpenCasesTab
             <option value="needs_review">Needs Review</option>
             <option value="insufficient_evidence">Insufficient Evidence</option>
           </select>
+          <select value={dataSourceFilter} onChange={(e) => setDataSourceFilter(e.target.value)}>
+            <option value="">All Data Sources</option>
+            <option value="endpoint_telemetry">Live Endpoint Telemetry</option>
+            <option value="seed_demo">Seed Demo Data</option>
+            <option value="csv_import">CSV/JSON Imports</option>
+          </select>
+          <input className="input" style={{ width: 120 }} placeholder="Endpoint ID" value={endpointFilter} onChange={(e) => setEndpointFilter(e.target.value)} />
           <select value={actionFilter} onChange={(e) => setActionFilter(e.target.value)}>
             <option value="">All Actions</option>
             <option value="access">access</option>
             <option value="download">download</option>
             <option value="upload">upload</option>
+            <option value="prompt">prompt</option>
             <option value="share">share</option>
             <option value="copy">copy</option>
             <option value="sync">sync</option>
@@ -125,6 +142,8 @@ export function ExplorerPage({ initialStateFilter = '', userRole, onOpenCasesTab
             onClick={() => {
               setSearch('');
               setStateFilter('');
+              setDataSourceFilter('');
+              setEndpointFilter('');
               setActionFilter('');
               setDeptFilter('');
               setUserFilter('');
@@ -149,7 +168,7 @@ export function ExplorerPage({ initialStateFilter = '', userRole, onOpenCasesTab
           <table>
             <thead>
               <tr>
-                <th>ID</th>
+                <th>ID &amp; Source</th>
                 <th>Timestamp (UTC)</th>
                 <th>Actor</th>
                 <th>Action</th>
@@ -163,13 +182,26 @@ export function ExplorerPage({ initialStateFilter = '', userRole, onOpenCasesTab
             <tbody>
               {items.map((item) => (
                 <tr key={item.activity_id} className="clickable" onClick={() => openDetail(item)}>
-                  <td><strong>{item.activity_id}</strong></td>
+                  <td>
+                    <strong>{item.activity_id}</strong>
+                    <div style={{ marginTop: 2 }}>
+                      <span className={`badge ${item.data_source === 'endpoint_telemetry' ? 'badge-permitted' : 'badge-neutral'}`} style={{ fontSize: 10 }}>
+                        {item.data_source === 'endpoint_telemetry' ? `LIVE (${item.device_name || item.endpoint_id})` : item.data_source === 'csv_import' ? 'IMPORT' : 'SEED DEMO'}
+                      </span>
+                    </div>
+                  </td>
                   <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>{item.timestamp}</td>
                   <td>
                     <div>{item.actor_name}</div>
                     <div style={{ fontSize: 11, color: '#94a3b8' }}>{item.department_name}</div>
                   </td>
-                  <td><code>{item.action || 'missing'}</code></td>
+                  <td>
+                    {item.action === 'prompt' ? (
+                      <span className="badge badge-needs_review" style={{ borderColor: '#a855f7', color: '#e9d5ff' }}>prompt</span>
+                    ) : (
+                      <code>{item.action || 'missing'}</code>
+                    )}
+                  </td>
                   <td>
                     <div>{item.asset_name}</div>
                     <div style={{ fontSize: 11, color: '#94a3b8' }}>{item.asset_id || 'Missing'} · {item.classification}</div>

@@ -229,3 +229,74 @@ def build_case_report(case_data: dict, format_type: str = "pdf") -> tuple[bytes,
     ]
     pdf.build(elems)
     return buf.getvalue(), "application/pdf", f"case_report_{cid}.pdf"
+
+
+def build_endpoint_report(endpoints: list[dict], format_type: str = "pdf") -> tuple[bytes, str, str]:
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    fmt = format_type.lower()
+
+    if fmt == "html":
+        rows = "".join(
+            f"<tr><td>{html.escape(e['endpoint_id'])}</td><td>{html.escape(e['device_name'])}</td>"
+            f"<td>{html.escape(e['os_version'])}</td><td>{html.escape(e.get('enrolled_user') or '—')}</td>"
+            f"<td>{html.escape(e['status'])}</td><td>{html.escape(e['monitoring_status'])}</td>"
+            f"<td>{html.escape(e['sync_status'])}</td><td>{html.escape(e.get('last_seen_at') or 'Never')}</td></tr>"
+            for e in endpoints
+        ) or "<tr><td colspan='8'>No endpoints enrolled.</td></tr>"
+        doc_html = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8" /><title>DARKMATTER Endpoint Fleet Report</title>
+<style>
+  body {{ font-family: Segoe UI, Arial, sans-serif; margin: 32px; color: #0f172a; }}
+  h1 {{ color: #1e3a8a; }}
+  table {{ border-collapse: collapse; width: 100%; margin-top: 16px; }}
+  th, td {{ border: 1px solid #cbd5e1; padding: 8px 10px; font-size: 12.5px; text-align: left; }}
+  th {{ background: #f1f5f9; }}
+</style></head><body>
+  <h1>Project DARKMATTER — Endpoint Fleet &amp; Monitoring Report</h1>
+  <p>Generated: {now_str} | Enrolled Endpoints: {len(endpoints)}</p>
+  <table>
+    <tr><th>Endpoint ID</th><th>Device</th><th>OS</th><th>User</th><th>Status</th><th>Monitoring</th><th>Sync</th><th>Last Seen</th></tr>
+    {rows}
+  </table>
+</body></html>"""
+        return doc_html.encode("utf-8"), "text/html; charset=utf-8", "darkmatter_endpoints_report.html"
+
+    if fmt == "docx":
+        doc = Document()
+        doc.add_heading("Project DARKMATTER — Endpoint Fleet & Monitoring Report", level=1)
+        doc.add_paragraph(f"Generated: {now_str} | Total Endpoints: {len(endpoints)}")
+        tbl = doc.add_table(rows=1, cols=7)
+        for i, h in enumerate(["Endpoint ID", "Device", "OS", "User", "Status", "Monitoring", "Sync"]):
+            tbl.rows[0].cells[i].text = h
+        for e in endpoints:
+            row = tbl.add_row().cells
+            row[0].text = e["endpoint_id"]
+            row[1].text = e["device_name"]
+            row[2].text = e["os_version"]
+            row[3].text = e.get("enrolled_user") or "—"
+            row[4].text = e["status"]
+            row[5].text = e["monitoring_status"]
+            row[6].text = e["sync_status"]
+        buf = io.BytesIO()
+        doc.save(buf)
+        return buf.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "darkmatter_endpoints_report.docx"
+
+    buf = io.BytesIO()
+    pdf = SimpleDocTemplate(buf, pagesize=letter, topMargin=36, bottomMargin=36)
+    styles = getSampleStyleSheet()
+    elems = [
+        Paragraph("Project DARKMATTER — Endpoint Fleet & Monitoring Report", styles["Title"]),
+        Paragraph(f"Generated: {now_str} | Total Endpoints: {len(endpoints)}", styles["Normal"]),
+        Spacer(1, 12),
+    ]
+    data = [["Endpoint ID", "Device", "User", "Status", "Monitoring", "Sync"]] + [
+        [e["endpoint_id"], e["device_name"], e.get("enrolled_user") or "—", e["status"], e["monitoring_status"], e["sync_status"]]
+        for e in endpoints
+    ]
+    if len(data) == 1:
+        data.append(["No endpoints enrolled", "", "", "", "", ""])
+    t = Table(data, colWidths=[95, 115, 85, 75, 85, 75])
+    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("GRID", (0, 0), (-1, -1), 0.5, colors.grey)]))
+    elems.append(t)
+    pdf.build(elems)
+    return buf.getvalue(), "application/pdf", "darkmatter_endpoints_report.pdf"

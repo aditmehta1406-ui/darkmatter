@@ -11,10 +11,12 @@ import {
   Briefcase,
   FileText,
   LogOut,
+  Monitor,
   ShieldCheck,
 } from 'lucide-react';
-import { apiFetch, AuthSession, getStoredSession, saveSession } from './api';
+import { apiFetch, AuthSession, getStoredSession, ROLE_DESCRIPTIONS, saveSession } from './api';
 import { DashboardPage } from './pages/DashboardPage';
+import { EndpointsPage } from './pages/EndpointsPage';
 import { ExplorerPage } from './pages/ExplorerPage';
 import { AccessMapPage, OwnershipPage, ShadowAiPage, ThirdPartyPage } from './pages/GovernancePages';
 import { PoliciesPage } from './pages/PoliciesPage';
@@ -24,6 +26,7 @@ import { ReportsOpsPage } from './pages/ReportsOpsPage';
 
 type TabKey =
   | 'dashboard'
+  | 'endpoints'
   | 'explorer'
   | 'access'
   | 'vendors'
@@ -36,8 +39,10 @@ type TabKey =
 
 export function App() {
   const [session, setSession] = useState<AuthSession | null>(() => getStoredSession());
+  const [verifyingSession, setVerifyingSession] = useState<boolean>(() => Boolean(getStoredSession()));
   const [tab, setTab] = useState<TabKey>('dashboard');
   const [explorerStateFilter, setExplorerStateFilter] = useState('');
+  const [explorerEndpointFilter, setExplorerEndpointFilter] = useState('');
 
   const [adminExists, setAdminExists] = useState<boolean | null>(null);
   const [username, setUsername] = useState('');
@@ -47,23 +52,64 @@ export function App() {
   const [loggingIn, setLoggingIn] = useState(false);
 
   useEffect(() => {
-    if (!session) {
+    const onUnauth = () => {
+      setSession(null);
+      setVerifyingSession(false);
+      setLoginError('Your session expired or is no longer valid. Please sign in again.');
+    };
+    window.addEventListener('darkmatter:unauthorized', onUnauth);
+    return () => window.removeEventListener('darkmatter:unauthorized', onUnauth);
+  }, []);
+
+  useEffect(() => {
+    const existing = getStoredSession();
+    if (!existing) {
+      setVerifyingSession(false);
+      return;
+    }
+    setVerifyingSession(true);
+    apiFetch<{ username: string; display_name: string; role: AuthSession['role'] }>('/auth/me')
+      .then((me) => {
+        const refreshed: AuthSession = {
+          access_token: existing.access_token,
+          username: me.username,
+          display_name: me.display_name,
+          role: me.role,
+        };
+        saveSession(refreshed);
+        setSession(refreshed);
+      })
+      .catch(() => {
+        saveSession(null);
+        setSession(null);
+      })
+      .finally(() => setVerifyingSession(false));
+  }, []);
+
+  useEffect(() => {
+    if (!session && !verifyingSession) {
       apiFetch<{ admin_exists: boolean }>('/auth/bootstrap-status')
         .then((res) => setAdminExists(res.admin_exists))
         .catch(() => setAdminExists(true));
     }
-  }, [session]);
+  }, [session, verifyingSession]);
 
   async function doLogin(u: string, p: string) {
+    const cleanUser = u.trim();
+    if (!cleanUser || !p) {
+      setLoginError('Enter both your username and password.');
+      return;
+    }
     setLoggingIn(true);
     setLoginError(null);
     try {
       const res = await apiFetch<AuthSession>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ username: u, password: p }),
+        body: JSON.stringify({ username: cleanUser, password: p }),
       });
       saveSession(res);
       setSession(res);
+      setTab('dashboard');
       setPassword('');
     } catch (e) {
       setLoginError((e as Error).message);
@@ -73,20 +119,26 @@ export function App() {
   }
 
   async function doBootstrapAdmin() {
+    const cleanUser = username.trim();
+    if (cleanUser.length < 3 || password.length < 10) {
+      setLoginError('Administrator username must be at least 3 characters and password at least 10 characters.');
+      return;
+    }
     setLoggingIn(true);
     setLoginError(null);
     try {
       const res = await apiFetch<AuthSession>('/auth/bootstrap-admin', {
         method: 'POST',
         body: JSON.stringify({
-          username,
-          display_name: displayName,
+          username: cleanUser,
+          display_name: displayName.trim(),
           password,
         }),
       });
       saveSession(res);
       setSession(res);
       setAdminExists(true);
+      setTab('dashboard');
       setPassword('');
     } catch (e) {
       setLoginError((e as Error).message);
@@ -95,13 +147,22 @@ export function App() {
     }
   }
 
-  function logout() {
+  async function logout() {
+    try {
+      await apiFetch('/auth/logout', { method: 'POST' });
+    } catch {
+      // Proceed cleanly with client-side session clear even if token already expired
+    }
     saveSession(null);
     setSession(null);
+    setPassword('');
+    setLoginError(null);
+    setTab('dashboard');
   }
 
   const navItems: Array<{ key: TabKey; label: string; icon: JSX.Element }> = [
     { key: 'dashboard', label: 'Executive Dashboard', icon: <LayoutDashboard size={16} /> },
+    { key: 'endpoints', label: 'Endpoint Fleet', icon: <Monitor size={16} /> },
     { key: 'explorer', label: 'Activity Explorer', icon: <Search size={16} /> },
     { key: 'access', label: 'Access Map', icon: <Users size={16} /> },
     { key: 'vendors', label: 'Third-Party Exposure', icon: <Building2 size={16} /> },
@@ -116,10 +177,14 @@ export function App() {
   return (
     <>
       <div className="lab-banner">
-        LAB / FICTIONAL DATA ONLY — Project DARKMATTER Academic Data Leakage &amp; Governance Intelligence Prototype
+        PROJECT DARKMATTER — Live Endpoint Telemetry &amp; Seeded Governance Demo Data (Clearly Separated)
       </div>
 
-      {!session ? (
+      {verifyingSession ? (
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 'calc(100vh - 31px)', padding: 24 }}>
+          <div className="card" style={{ padding: 24 }}>Verifying active session...</div>
+        </div>
+      ) : !session ? (
         <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 'calc(100vh - 31px)', padding: 24 }}>
           <div className="card" style={{ width: 'min(440px, 95vw)', padding: 26 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
@@ -131,8 +196,8 @@ export function App() {
             </div>
             <p style={{ fontSize: 13, color: '#94a3b8', marginBottom: 16 }}>
               {adminExists === false
-                ? 'First-time setup: create the initial Workspace Administrator account (minimum 10-character password).'
-                : 'Sign in with your assigned DARKMATTER RBAC account.'}
+                ? 'First-time setup: create the single Workspace Administrator account (minimum 10-character password). After initialization, this setup screen locks automatically.'
+                : 'Sign in with your assigned DARKMATTER RBAC account (Admin, Reviewer, Analyst, or Read-only).'}
             </p>
             {loginError && <div className="alert-error">{loginError}</div>}
             <form
@@ -149,10 +214,14 @@ export function App() {
               <input
                 className="input"
                 placeholder="Username"
+                autoComplete="username"
                 required
                 minLength={3}
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (loginError) setLoginError(null);
+                }}
               />
               {adminExists === false && (
                 <input
@@ -167,11 +236,15 @@ export function App() {
               <input
                 className="input"
                 type="password"
+                autoComplete={adminExists === false ? 'new-password' : 'current-password'}
                 placeholder={adminExists === false ? 'Administrator Password (min 10 chars)' : 'Password'}
                 required
                 minLength={adminExists === false ? 10 : 1}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (loginError) setLoginError(null);
+                }}
               />
               <button className="btn btn-primary" type="submit" disabled={loggingIn} style={{ justifyContent: 'center' }}>
                 {loggingIn
@@ -204,8 +277,11 @@ export function App() {
             </nav>
             <div style={{ borderTop: '1px solid #334155', paddingTop: 12, fontSize: 12 }}>
               <div style={{ fontWeight: 600 }}>{session.display_name}</div>
-              <div style={{ color: '#94a3b8', marginBottom: 8 }}>
+              <div style={{ color: '#94a3b8', marginBottom: 4 }}>
                 Role: <span className="badge badge-neutral">{session.role}</span>
+              </div>
+              <div style={{ fontSize: 11, color: '#64748b', marginBottom: 8 }}>
+                {ROLE_DESCRIPTIONS[session.role]}
               </div>
               <button className="btn btn-secondary btn-sm" style={{ width: '100%', justifyContent: 'center' }} onClick={logout}>
                 <LogOut size={14} /> Sign Out
@@ -218,6 +294,17 @@ export function App() {
               <DashboardPage
                 onNavigateState={(state) => {
                   setExplorerStateFilter(state);
+                  setExplorerEndpointFilter('');
+                  setTab('explorer');
+                }}
+              />
+            )}
+            {tab === 'endpoints' && (
+              <EndpointsPage
+                userRole={session.role}
+                onInspectEndpointActivities={(endpointId) => {
+                  setExplorerEndpointFilter(endpointId);
+                  setExplorerStateFilter('');
                   setTab('explorer');
                 }}
               />
@@ -225,12 +312,13 @@ export function App() {
             {tab === 'explorer' && (
               <ExplorerPage
                 initialStateFilter={explorerStateFilter}
+                initialEndpointFilter={explorerEndpointFilter}
                 userRole={session.role}
                 onOpenCasesTab={() => setTab('cases')}
               />
             )}
-            {tab === 'access' && <AccessMapPage />}
-            {tab === 'vendors' && <ThirdPartyPage />}
+            {tab === 'access' && <AccessMapPage userRole={session.role} />}
+            {tab === 'vendors' && <ThirdPartyPage userRole={session.role} />}
             {tab === 'shadow-ai' && <ShadowAiPage />}
             {tab === 'ownership' && <OwnershipPage />}
             {tab === 'policies' && <PoliciesPage userRole={session.role} />}

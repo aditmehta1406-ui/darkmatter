@@ -9,10 +9,14 @@ from app.database import get_db
 from app.decision_engine import evaluate_all_activities
 from app.graph_builder import rebuild_lineage_edges
 from app.models import Policy, PolicyVersion, UserAccount
-from app.schemas import PolicyCreateOrUpdate
+from app.schemas import PolicyCreateOrUpdateV2
 from app.seed_loader import log_audit
 
 router = APIRouter(prefix="/api/policies", tags=["Policy Rule Library"])
+
+
+def _clean_scope_list(items: list[str] | None) -> list[str]:
+    return list(dict.fromkeys(str(x).strip() for x in (items or []) if str(x).strip()))
 
 
 def _serialize_policy(p: Policy, versions: list[PolicyVersion]) -> dict:
@@ -25,6 +29,9 @@ def _serialize_policy(p: Policy, versions: list[PolicyVersion]) -> dict:
         "severity": p.severity,
         "outcome": p.outcome,
         "enabled": p.enabled,
+        "department_scope": json.loads(p.department_scope or "[]"),
+        "asset_scope": json.loads(p.asset_scope or "[]"),
+        "endpoint_enforceable": bool(p.endpoint_enforceable),
         "updated_at": p.updated_at.isoformat() if p.updated_at else None,
         "updated_by": p.updated_by,
         "versions": [
@@ -34,6 +41,9 @@ def _serialize_policy(p: Policy, versions: list[PolicyVersion]) -> dict:
                 "severity": v.severity,
                 "outcome": v.outcome,
                 "enabled": v.enabled,
+                "department_scope": json.loads(getattr(v, "department_scope", "[]") or "[]"),
+                "asset_scope": json.loads(getattr(v, "asset_scope", "[]") or "[]"),
+                "endpoint_enforceable": bool(getattr(v, "endpoint_enforceable", False)),
                 "changed_by": v.changed_by,
                 "changed_at": v.changed_at.isoformat() if v.changed_at else None,
                 "change_note": v.change_note,
@@ -58,7 +68,7 @@ def list_policies(
 
 @router.post("")
 def create_policy(
-    req: PolicyCreateOrUpdate,
+    req: PolicyCreateOrUpdateV2,
     current_user: UserAccount = Depends(require_roles(["admin", "reviewer"])),
     db: Session = Depends(get_db),
 ):
@@ -67,6 +77,10 @@ def create_policy(
         raise HTTPException(status_code=409, detail=f"Policy {pid} already exists")
 
     cond_str = json.dumps(req.condition_json)
+    dept_scope_list = _clean_scope_list(req.department_scope)
+    asset_scope_list = _clean_scope_list(req.asset_scope)
+    dept_scope_str = json.dumps(dept_scope_list)
+    asset_scope_str = json.dumps(asset_scope_list)
     now = datetime.now(timezone.utc)
     pol = Policy(
         policy_id=pid,
@@ -77,6 +91,9 @@ def create_policy(
         severity=req.severity,
         outcome=req.outcome,
         enabled=req.enabled,
+        department_scope=dept_scope_str,
+        asset_scope=asset_scope_str,
+        endpoint_enforceable=req.endpoint_enforceable,
         updated_at=now,
         updated_by=current_user.username,
     )
@@ -91,6 +108,9 @@ def create_policy(
             severity=req.severity,
             outcome=req.outcome,
             enabled=req.enabled,
+            department_scope=dept_scope_str,
+            asset_scope=asset_scope_str,
+            endpoint_enforceable=req.endpoint_enforceable,
             changed_by=current_user.username,
             changed_at=now,
             change_note=req.change_note or "Created policy",
@@ -103,7 +123,14 @@ def create_policy(
         what="edit",
         object_type="policy",
         object_id=pid,
-        after_obj={"version": 1, "name": req.name, "enabled": req.enabled, "outcome": req.outcome},
+        after_obj={
+            "version": 1,
+            "name": req.name,
+            "enabled": req.enabled,
+            "outcome": req.outcome,
+            "department_scope": dept_scope_list,
+            "asset_scope": asset_scope_list,
+        },
     )
     db.commit()
     counts = evaluate_all_activities(db)
@@ -115,7 +142,7 @@ def create_policy(
 @router.put("/{policy_id}")
 def update_policy(
     policy_id: str,
-    req: PolicyCreateOrUpdate,
+    req: PolicyCreateOrUpdateV2,
     re_evaluate: bool = Query(default=True),
     current_user: UserAccount = Depends(require_roles(["admin", "reviewer"])),
     db: Session = Depends(get_db),
@@ -131,7 +158,14 @@ def update_policy(
         "outcome": pol.outcome,
         "enabled": pol.enabled,
         "condition_json": json.loads(pol.condition_json or "{}"),
+        "department_scope": json.loads(pol.department_scope or "[]"),
+        "asset_scope": json.loads(pol.asset_scope or "[]"),
     }
+
+    dept_scope_list = _clean_scope_list(req.department_scope)
+    asset_scope_list = _clean_scope_list(req.asset_scope)
+    dept_scope_str = json.dumps(dept_scope_list)
+    asset_scope_str = json.dumps(asset_scope_list)
 
     pol.version += 1
     pol.name = req.name
@@ -140,6 +174,9 @@ def update_policy(
     pol.severity = req.severity
     pol.outcome = req.outcome
     pol.enabled = req.enabled
+    pol.department_scope = dept_scope_str
+    pol.asset_scope = asset_scope_str
+    pol.endpoint_enforceable = req.endpoint_enforceable
     pol.updated_at = datetime.now(timezone.utc)
     pol.updated_by = current_user.username
 
@@ -153,6 +190,9 @@ def update_policy(
             severity=pol.severity,
             outcome=pol.outcome,
             enabled=pol.enabled,
+            department_scope=dept_scope_str,
+            asset_scope=asset_scope_str,
+            endpoint_enforceable=pol.endpoint_enforceable,
             changed_by=current_user.username,
             changed_at=pol.updated_at,
             change_note=req.change_note or "Updated policy",
@@ -166,7 +206,14 @@ def update_policy(
         object_type="policy",
         object_id=pol.policy_id,
         before_obj=before,
-        after_obj={"version": pol.version, "name": pol.name, "enabled": pol.enabled, "outcome": pol.outcome},
+        after_obj={
+            "version": pol.version,
+            "name": pol.name,
+            "enabled": pol.enabled,
+            "outcome": pol.outcome,
+            "department_scope": dept_scope_list,
+            "asset_scope": asset_scope_list,
+        },
     )
     db.commit()
 

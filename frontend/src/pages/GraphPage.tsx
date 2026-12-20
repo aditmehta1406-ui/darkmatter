@@ -86,8 +86,10 @@ export function GraphPage() {
           },
         },
         { selector: 'node[type="employee"]', style: { 'background-color': '#3b82f6', shape: 'ellipse' } },
+        { selector: 'node[type="department"]', style: { 'background-color': '#ec4899', shape: 'round-pentagon', width: 34, height: 34 } },
         { selector: 'node[type="vendor"]', style: { 'background-color': '#f97316', shape: 'diamond' } },
         { selector: 'node[type="asset"]', style: { 'background-color': '#10b981', shape: 'round-rectangle' } },
+        { selector: 'node[type="endpoint"]', style: { 'background-color': '#06b6d4', shape: 'hexagon' } },
         { selector: 'node[type="destination"]', style: { 'background-color': '#8b5cf6', shape: 'hexagon' } },
         { selector: 'node[type="destination"][risk="critical"]', style: { 'background-color': '#ef4444' } },
         { selector: 'node[type="location"]', style: { 'background-color': '#64748b', shape: 'rectangle' } },
@@ -112,6 +114,18 @@ export function GraphPage() {
         {
           selector: 'edge[relation="vendor_access"]',
           style: { 'line-color': '#fb923c', 'target-arrow-color': '#fb923c' },
+        },
+        {
+          selector: 'edge[relation="department_membership"]',
+          style: { 'line-color': '#ec4899', 'target-arrow-color': '#ec4899', 'line-style': 'dotted' },
+        },
+        {
+          selector: 'edge[relation="department_stewardship"]',
+          style: { 'line-color': '#34d399', 'target-arrow-color': '#34d399', 'line-style': 'dotted' },
+        },
+        {
+          selector: 'edge[relation="department_activity"]',
+          style: { 'line-color': '#c084fc', 'target-arrow-color': '#c084fc' },
         },
       ],
       layout: {
@@ -141,7 +155,7 @@ export function GraphPage() {
       <div className="page-header">
         <div>
           <h2>Data Movement Graph &amp; Risk Propagation</h2>
-          <p>Edges strictly derived from recorded activity, ownership, vendor_access, and asset_location rows — click any edge to inspect source evidence</p>
+          <p>Edges strictly derived from recorded activity, ownership, department_membership, vendor_access, and asset_location rows — click any node or edge to inspect evidence</p>
         </div>
         <select value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}>
           <option value="likely_violation">Violations + Structural Edges</option>
@@ -189,7 +203,8 @@ export function GraphPage() {
           )}
 
           <div style={{ marginTop: 18, borderTop: '1px solid #334155', paddingTop: 12, fontSize: 12, color: '#94a3b8' }}>
-            <div>Blue Circle = Employee · Orange Diamond = Vendor</div>
+            <div>Blue Circle = Employee · Pink Pentagon = Department</div>
+            <div>Orange Diamond = Vendor · Cyan Hex = Endpoint</div>
             <div>Green Rect = Data Asset · Red/Purple Hex = Destination</div>
             <div>Gray Square = Storage Location (Dashed = Asset Location)</div>
           </div>

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import maybe_bootstrap_admin_from_env
 from app.config import settings
+from app.schemas import VALID_ACTIVITY_ACTIONS
 from app.models import (
     Activity,
     Approval,
@@ -107,6 +108,7 @@ def parse_and_import_activities(
     imported_by: str,
     role: str,
     allow_seed_ids: bool = True,
+    data_source: str = "csv_import",
 ) -> dict[str, int | list[str]]:
     """Safely parse uploaded CSV or JSON activity records without executing scripts/binaries."""
     lower = filename.lower()
@@ -201,6 +203,24 @@ def parse_and_import_activities(
             except ValueError:
                 bytes_int = None
 
+        raw_action = sanitize_text_field(row.get("action")).lower()
+        action_aliases = {"ai_prompt": "prompt", "prompt_submit": "prompt", "llm_prompt": "prompt"}
+        norm_action = action_aliases.get(raw_action, raw_action)
+        if norm_action and norm_action not in VALID_ACTIVITY_ACTIONS:
+            db.add(
+                RawActivityImport(
+                    raw_id=raw_id,
+                    batch_id=batch_id,
+                    imported_by=imported_by,
+                    source_filename=filename,
+                    raw_payload=raw_json,
+                    parse_status="malformed",
+                    error_detail=f"Unsupported action '{raw_action}'",
+                )
+            )
+            malformed_count += 1
+            continue
+
         db.add(
             RawActivityImport(
                 raw_id=raw_id,
@@ -221,7 +241,7 @@ def parse_and_import_activities(
                 timestamp_raw=ts_raw,
                 timestamp=ts_norm,
                 actor_id=sanitize_text_field(row.get("actor_id")) or None,
-                action=sanitize_text_field(row.get("action")).lower() or None,
+                action=norm_action or None,
                 asset_id=sanitize_text_field(row.get("asset_id")) or None,
                 source=sanitize_text_field(row.get("source")) or None,
                 destination=sanitize_text_field(row.get("destination")) or None,
@@ -229,6 +249,8 @@ def parse_and_import_activities(
                 approval_ref=sanitize_text_field(row.get("approval_ref")) or None,
                 business_purpose=sanitize_text_field(row.get("business_purpose")) or None,
                 raw_payload=sanitize_text_field(row.get("raw_payload")) or raw_json,
+                data_source=data_source,
+                collection_source=data_source,
             )
         )
         existing_ids.add(activity_id)
@@ -342,6 +364,7 @@ def load_seed_data_if_empty(db: Session, seed_dir: Path | None = None) -> bool:
                 Vendor(
                     vendor_id=v["vendor_id"],
                     name=v["name"],
+                    description=v.get("description", ""),
                     contract_start=v["contract_start"],
                     contract_end=v["contract_end"],
                     dsa_flag=bool(v["dsa_flag"]),
@@ -381,6 +404,9 @@ def load_seed_data_if_empty(db: Session, seed_dir: Path | None = None) -> bool:
                     severity=p["severity"],
                     outcome=p["outcome"],
                     enabled=bool(p["enabled"]),
+                    department_scope=json.dumps(p.get("department_scope", [])),
+                    asset_scope=json.dumps(p.get("asset_scope", [])),
+                    endpoint_enforceable=bool(p.get("endpoint_enforceable", False)),
                     updated_by="system",
                 )
             )
@@ -394,6 +420,9 @@ def load_seed_data_if_empty(db: Session, seed_dir: Path | None = None) -> bool:
                     severity=p["severity"],
                     outcome=p["outcome"],
                     enabled=bool(p["enabled"]),
+                    department_scope=json.dumps(p.get("department_scope", [])),
+                    asset_scope=json.dumps(p.get("asset_scope", [])),
+                    endpoint_enforceable=bool(p.get("endpoint_enforceable", False)),
                     changed_by="system",
                     change_note="Initial seed policy load",
                 )
@@ -411,6 +440,8 @@ def load_seed_data_if_empty(db: Session, seed_dir: Path | None = None) -> bool:
                         valid_to=row["valid_to"],
                         approver=row["approver"],
                         reason=row["reason"],
+                        status=row.get("status") or ("expired" if "EXPIRED" in row["reason"] else "active"),
+                        evidence_refs=row.get("evidence_refs") or "[]",
                     )
                 )
 
@@ -425,5 +456,6 @@ def load_seed_data_if_empty(db: Session, seed_dir: Path | None = None) -> bool:
         imported_by="system",
         role="admin",
         allow_seed_ids=True,
+        data_source="seed_demo",
     )
     return True

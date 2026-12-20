@@ -48,3 +48,8 @@ temp/
 Thumbs.db
 .vscode/
 .idea/
+
+# .NET Endpoint Agent build artifacts & generated certs
+endpoint-agent/**/bin/
+endpoint-agent/**/obj/
+deploy/certs/out/
